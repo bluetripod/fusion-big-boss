@@ -60,6 +60,7 @@ test('routing excludes unauthorized delegation and lead shell/search/large reads
   assert.throws(() => assertChildRequest('reviewer', { task: 'snapshot packet' }), /background/);
   assert.equal(allowedLeadCall('bash', {})?.block, true);
   assert.equal(allowedLeadCall('grep', {})?.block, true);
+  assert.equal(allowedLeadCall('find', { pattern: '*.ts' }), undefined);
   assert.equal(allowedLeadCall('read', { path: 'x', offset: 1, limit: 351 })?.block, true);
   assert.equal(allowedLeadCall('read', { path: 'x', offset: 1, limit: 201 }), undefined);
   assert.equal(allowedLeadCall('read', { path: 'x', offset: 1, limit: 350 }), undefined);

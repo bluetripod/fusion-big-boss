@@ -130,16 +130,19 @@ test('missing completion section reports its name instead of omitting worker gui
   assert.match(result.stderr, /missing required section: Completion and return/);
 });
 
-test('reviewer guidance changes propagate only to the lead and reviewer generated sections', async (t) => {
+test('reviewer guidance changes propagate only to the reviewer generated section, not the lead', async (t) => {
   const dir = await fixture(t);
   const source = join(dir, skill);
   const before = await Promise.all(profiles.map(path => readFile(join(dir, path), 'utf8')));
   await writeFile(source, `${await readFile(source, 'utf8')}\nAdditional reviewer guidance for this copied installation.\n`);
-  assert.notEqual(run('--check', '--root', dir).status, 0);
+  const check = run('--check', '--root', dir);
+  assert.notEqual(check.status, 0);
+  assert.match(check.stderr, /fusion-reviewer\.agent\.md/);
+  assert.doesNotMatch(check.stderr, /fusion\.agent\.md|fusion-sidekick/);
   const generated = run('--root', dir);
   assert.equal(generated.status, 0, generated.stderr);
   const after = await Promise.all(profiles.map(path => readFile(join(dir, path), 'utf8')));
-  assert.notEqual(after[0], before[0]);
+  assert.equal(after[0], before[0]);
   assert.equal(after[1], before[1]);
   assert.notEqual(after[2], before[2]);
   assert.equal(run('--check', '--root', dir).status, 0);

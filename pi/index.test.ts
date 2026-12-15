@@ -596,3 +596,26 @@ test('automatic root supervision skips busy/model-drift ticks and navigation inv
   now += 60000; await workers.checkProgress();
   assert.equal(delivered.length, 1, 'navigation invalidates late summaries and background completions');
 });
+
+test('Fusion offers the lead only its own tools while on and restores the previous tool set when off', async () => {
+  const dir = await mkdtemp('/tmp/opencode/fusion-pi-lead-tools-');
+  const commands = new Map<string, any>(), handlers = new Map<string, Function>(), entries: any[] = [];
+  const models = ['a', 'b'].map(id => ({ provider: 'p', id, reasoning: true, input: ['text'] }));
+  const known = ['read', 'bash', 'grep', 'find', 'edit', 'write', 'mcp__docs__search', 'fusion_delegate'];
+  let model: any = models[0], effort = 'off', tools = [...known];
+  const pi = { registerCommand: (name: string, config: any) => commands.set(name, config.handler), registerTool: () => {}, on: (name: string, handler: Function) => handlers.set(name, handler),
+    getThinkingLevel: () => effort, setThinkingLevel: (value: string) => { effort = value; }, setModel: async (value: any) => { model = value; return true; },
+    getActiveTools: () => [...tools], setActiveTools: (names: string[]) => { tools = names.filter(name => known.includes(name)); },
+    appendEntry: (customType: string, data: unknown) => entries.push({ type: 'custom', customType, data, id: String(entries.length + 1) }) } as unknown as ExtensionAPI;
+  const ctx = { cwd: dir, hasUI: false, isIdle: () => true, get model() { return model; }, sessionManager: { getBranch: () => entries, getSessionId: () => 'root-lead-tools' },
+    modelRegistry: { find: (p: string, id: string) => models.find(m => m.provider === p && m.id === id), getAvailable: () => models, hasConfiguredAuth: () => true },
+    ui: { notify: () => {}, setStatus: () => {} } } as unknown as ExtensionContext;
+  createFusion(pi, undefined, dir);
+  await commands.get('fusion-models')('p/a#high p/b#medium', ctx);
+  const start = () => handlers.get('before_agent_start')?.({ systemPromptOptions: { sections: {} } }, ctx);
+  await start();
+  assert.deepEqual([...tools].sort(), ['edit', 'find', 'fusion_delegate', 'read', 'write']);
+  entries.push({ type: 'custom', customType: 'fusion.pi.disabled', data: {}, id: 'off' });
+  await start();
+  assert.deepEqual(tools, known);
+});

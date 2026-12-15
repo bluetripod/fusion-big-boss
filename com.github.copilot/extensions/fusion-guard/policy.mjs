@@ -16,6 +16,8 @@ const IMAGE_EXTENSIONS = new Set([
   '.png', '.apng', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff',
   '.ico', '.avif', '.heic', '.heif', '.jxl', '.svg',
 ]);
+const TASK_EXAMPLE = 'Example: task(agent_type="fusion-big-boss:fusion-sidekick", mode="background", description="…", prompt="…"); never pass model, reasoning_effort, context_tier or agent_id to task.';
+const VIEW_EXAMPLE = 'Example: view(path="/abs/file.ext", view_range=[1, 350]).';
 const DELEGATE = 'Use the Fusion sidekick for precisely specified commands or file-location lookups; the lead reads and interprets source.';
 
 const deny = (reason) => ({ permissionDecision: 'deny', permissionDecisionReason: `${reason} ${DELEGATE}` });
@@ -48,11 +50,12 @@ export function decideTool({ toolName, toolArgs }, file, descendant = false, rol
        ? 'Fusion URL fetching belongs to the sidekick with a known URL; the lead and advisor do not fetch directly.'
        : 'Fusion web search belongs to the coding sidekick; the lead and evidence roles do not search the web directly.',
   };
+  if (toolName === 'glob' && !descendant) return undefined;
   if (SHELL_TOOLS.has(toolName)) return deny('Fusion lead cannot run or inspect shell sessions.');
-  if (SEARCH_TOOLS.has(toolName)) return deny('Fusion lead cannot search directly.');
+  if (SEARCH_TOOLS.has(toolName)) return deny('Fusion lead cannot search file contents; glob lists file names.');
   if (hasTaskOverride(toolName, toolArgs)) return {
     permissionDecision: 'deny',
-    permissionDecisionReason: 'Fusion task calls must omit model, reasoning_effort, and context_tier overrides. Configure workers through native /subagents settings instead.',
+    permissionDecisionReason: `Fusion task calls must omit model, reasoning_effort, and context_tier overrides. Configure workers through native /subagents settings instead. ${TASK_EXAMPLE}`,
   };
   if (toolName === 'task') {
     if (descendant) return {
@@ -71,7 +74,7 @@ export function decideTool({ toolName, toolArgs }, file, descendant = false, rol
           || requestedRole === 'fusion-reviewer' && toolArgs.mode === 'background')
           && fresh) return undefined;
     }
-    return deny('Fusion lead task calls require a fresh fusion-sidekick, fusion-advisor, or user-requested fusion-reviewer with mode: background (advisor also supports sync); continue an idle related background worker with write_agent.');
+    return deny(`Fusion lead task calls require a fresh fusion-sidekick, fusion-advisor, or user-requested fusion-reviewer with mode: background (advisor also supports sync); continue an idle related background worker with write_agent(agent_id, message). ${TASK_EXAMPLE}`);
   }
   if (toolName !== 'view') return undefined;
 
@@ -85,9 +88,9 @@ export function decideTool({ toolName, toolArgs }, file, descendant = false, rol
     || !Array.isArray(range) || range.length !== 2
     || !Number.isSafeInteger(range[0]) || !Number.isSafeInteger(range[1])
     || range[0] < 1 || range[1] < range[0] || range[1] - range[0] >= maxLines) {
-    return deny(`Fusion ${role === 'fusion-reviewer' ? 'reviewer' : 'lead'} view requires an absolute text-file path and an explicit, finite 1–${maxLines}-line inclusive view_range; forceReadLargeFiles is forbidden.`);
+    return deny(`Fusion ${role === 'fusion-reviewer' ? 'reviewer' : 'lead'} view requires an absolute text-file path and an explicit, finite 1–${maxLines}-line inclusive view_range; forceReadLargeFiles is forbidden. ${VIEW_EXAMPLE}`);
   }
-  if (file?.kind !== 'text') return deny(`Fusion ${role === 'fusion-reviewer' ? 'reviewer' : 'lead'} view requires a readable regular text file, not an image or directory.`);
+  if (file?.kind !== 'text') return deny(`Fusion ${role === 'fusion-reviewer' ? 'reviewer' : 'lead'} view requires a readable regular text file, not an image or directory. ${VIEW_EXAMPLE}`);
   return undefined;
 }
 

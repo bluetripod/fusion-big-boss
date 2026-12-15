@@ -1433,16 +1433,18 @@ describe("Fusion sessions", () => {
     expect(other.system).toHaveLength(0)
   })
 
-  test("Fusion context delivers the full briefing while native multiline prompts pass through", async () => {
+  test("Fusion context delivers the lead briefing without the reviewer contract while native multiline prompts pass through", async () => {
     const h = harness()
     await fusion.setup(h.ctx as any)
     await h.configure("parent", "openai/gpt-6-sol#high", "openai/gpt-5.6-luna", "openai/gpt-6-sol#xhigh")
     const guidance = await loadBriefing()
     const lead = { agent: "fusion", sessionID: "parent", model: h.sessions.parent.model, system: [] as any[] }
     await h.hooks.get("context")(lead)
-    expect(lead.system.map((part) => part.text)).toContain(guidance.full)
-    expect(guidance.full).toContain("\n- **Objective:**")
-    expect(guidance.full).toContain("\n- **Return:**")
+    expect(lead.system.map((part) => part.text)).toContain(guidance.lead)
+    expect(guidance.lead).toContain("\n- **Objective:**")
+    expect(guidance.lead).toContain("\n- **Return:**")
+    expect(guidance.lead).not.toContain("## Reviewer contract")
+    expect(guidance.full).toContain("## Reviewer contract")
 
     const unrelated = { agent: "fusion-sidekick", sessionID: "otherSidekick", system: [] as any[], tools: {} as any }
     await expect(h.hooks.get("context")(unrelated)).rejects.toThrow("protected Fusion child ownership")
@@ -1468,7 +1470,7 @@ describe("Fusion sessions", () => {
     expect(lead[0]).toContain("## Minimal solutions")
     expect(sidekick[0]).toContain("## Minimal solutions")
     expect(lead[0]).toBe(again[0])
-    expect(lead[1]).toBe((await loadBriefing()).full)
+    expect(lead[1]).toBe((await loadBriefing()).lead)
     expect((await context("fusion-advisor", "advisor")).join("\n")).not.toContain("## Minimal solutions")
   })
 
@@ -1599,28 +1601,27 @@ describe("Fusion sessions", () => {
       await before("fusion-sidekick", "child", tool)
       await before("build", "unrelated", tool)
     }
-    for (const [agent, sessionID, hidden] of [["fusion", "parent", true], ["fusion-sidekick", "child", false], ["build", "unrelated", false]] as const) {
-      const event = { agent, sessionID, model: { providerID: "openai", id: "gpt-6-sol" }, system: [] as any[], tools: { websearch: {}, webfetch: {}, shell: {}, grep: {}, glob: {}, edit: {} } as any }
+    for (const [agent, sessionID, lead] of [["fusion", "parent", true], ["fusion-sidekick", "child", false], ["build", "unrelated", false]] as const) {
+      const event = { agent, sessionID, model: { providerID: "openai", id: "gpt-6-sol" }, system: [] as any[], tools: { websearch: {}, webfetch: {}, shell: {}, grep: {}, glob: {}, edit: {}, mcp_docs_search: {} } as any }
       await h.hooks.get("context")(event)
-      expect("websearch" in event.tools).toBe(!hidden)
-      expect("webfetch" in event.tools).toBe(!hidden)
-      for (const tool of ["shell", "grep", "glob"]) expect(tool in event.tools).toBe(true)
-      expect("edit" in event.tools).toBe(true)
+      for (const tool of ["websearch", "webfetch", "shell", "grep", "mcp_docs_search"]) expect(tool in event.tools).toBe(!lead)
+      for (const tool of ["glob", "edit"]) expect(tool in event.tools).toBe(true)
     }
     const outside = { agent: "fusion-sidekick", sessionID: "otherSidekick", model: {}, system: [] as any[], tools: { websearch: {}, webfetch: {} } as any }
     await expect(h.hooks.get("context")(outside)).rejects.toThrow("protected Fusion child ownership")
   })
 
-  test("root lead shell, grep, and glob are denied without restricting sidekick or unrelated agents", async () => {
+  test("root lead shell and grep are denied, glob is allowed, without restricting sidekick or unrelated agents", async () => {
     const h = harness()
     await fusion.setup(h.ctx as any)
     const before = (agent: string, sessionID: string, tool: string) =>
       h.toolHooks.get("execute.before")({ tool, agent, sessionID, input: {} })
-    for (const tool of ["shell", "grep", "glob"]) {
+    for (const tool of ["shell", "grep"]) {
       await expect(before("fusion", "parent", tool)).rejects.toThrow()
       await before("fusion-sidekick", "child", tool)
       await before("build", "unrelated", tool)
     }
+    for (const [agent, sessionID] of [["fusion", "parent"], ["fusion-sidekick", "child"], ["build", "unrelated"]]) await before(agent, sessionID, "glob")
   })
 
   test("sidekick can run Git and checks directly, but a foreign child cannot use its shell", async () => {
@@ -1646,9 +1647,10 @@ describe("Fusion sessions", () => {
     const advisor = agent("fusion-advisor")
     expect(lead.permissions.filter((rule: any) => rule.action === "subagent" && rule.effect === "allow").map((rule: any) => rule.resource))
       .toEqual(["fusion-sidekick", "fusion-advisor", "fusion-reviewer"])
-    for (const action of ["shell", "grep", "glob", "websearch", "webfetch"]) {
+    for (const action of ["shell", "grep", "websearch", "webfetch"]) {
       expect(lead.permissions).toContainEqual({ action, resource: "*", effect: "deny" })
     }
+    expect(lead.permissions).not.toContainEqual({ action: "glob", resource: "*", effect: "deny" })
     expect(lead.permissions.some((rule: any) => rule.action === "edit" && rule.effect === "deny")).toBe(false)
     for (const action of ["shell", "grep", "glob", "websearch", "webfetch", "edit", "read", "mcp_anything"]) {
       expect(sidekick.permissions.some((rule: any) => (rule.action === action || rule.action === "*") && rule.effect === "deny")).toBe(false)

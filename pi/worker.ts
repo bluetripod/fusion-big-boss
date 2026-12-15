@@ -36,7 +36,7 @@ export function allowedLeadCall(name: string, input: unknown): { block: true; re
       && Number.isSafeInteger(data.limit) && (data.limit as number) >= 1 && (data.limit as number) <= 350) return;
     return { block: true, reason: 'Fusion lead read needs a text path, explicit offset >= 1 and limit 1..350.' };
   }
-  if (['edit', 'write', 'fusion_delegate', 'fusion_worker', 'ask_user'].includes(name)) return;
+  if (['edit', 'write', 'find', 'fusion_delegate', 'fusion_worker', 'ask_user'].includes(name)) return;
   return { block: true, reason: `Fusion lead cannot call ${name}; use a scoped child instead.` };
 }
 

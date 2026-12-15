@@ -42,7 +42,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Read source files | Yes—explicit ranges of at most **350 lines per call** | Yes—no Fusion-specific 350-line cap | **Runtime:** lead read-argument checks. Focused source reading is **prompt** guidance. |
 | Create/edit files | Yes, including multi-file changes | Yes, within its assignment | Tools are available to both. Staying within the authorized change is **prompt** guidance; normal host permissions still apply. |
-| Search files/content | **Blocked**—delegates lookups | Allowed: host tools such as `grep`, `glob` or `find` | **Runtime:** lead search tools blocked. Returning only paths/ranges for lookup jobs is **prompt** guidance. |
+| Search files/content | **Blocked** for content search—delegates it; the lead may list file names with `glob` (Pi: `find`) | Allowed: host tools such as `grep`, `glob` or `find` | **Runtime:** lead content-search tools blocked; the lead is offered only `glob`/`find`. Returning only paths/ranges for lookup jobs is **prompt** guidance. |
 | Run shell commands | **Blocked** | Allowed | **Runtime:** lead shell tools blocked or unavailable. Exact command scope and approvals are **prompt** rules. |
 | Run tests, builds and Git commands | Delegates to the sidekick | Allowed within scope and approvals | **Runtime:** shell restriction. Routing all ordinary Git/check work through the sidekick is also a **prompt** rule. |
 | Search the web / fetch URLs | Delegates retrieval | Native web tools in OpenCode/Copilot when available; Pi can run a specified URL-fetch command through its shell | **Runtime:** lead native web tools blocked; Pi has no native web tools. Retrieval scope and approvals are **prompt** rules. |
@@ -57,10 +57,10 @@ An **advisor/reviewer's sidekick** has a narrower tool set: file reads/lookups a
 | Host | Runtime mechanism | Boundary |
 | :--- | :--- | :--- |
 | **OpenCode** | [Agent permissions](ai.opencode/agents/) + [pre-execution hooks and tool filtering](ai.opencode/index.ts) | Lead restrictions target native tool names; evidence roles have narrower tool lists. |
-| **Copilot CLI** | [Pre-tool hooks, role checks and policies](com.github.copilot/extensions/fusion-guard/) | Lead restrictions target recognized tool names; evidence roles use allowlists. The guard must be loaded and approved. |
+| **Copilot CLI** | [Pre-tool hooks, role checks and policies](com.github.copilot/extensions/fusion-guard/) + `tools:` allowlist in the lead profile | The lead profile offers only view, glob, edit, task/worker controls, skill, ask_user and todo (names unverified against every CLI version); the guard still denies bad call shapes and non-Fusion routes. Evidence roles use allowlists. The guard must be loaded and approved. |
 | **Pi** | [Lead tool-call hook](pi/index.ts) + [fixed SDK worker tool lists](pi/worker.ts) | Lead calls use an allowlist; child extensions are disabled to preserve worker tool boundaries. |
 
-OpenCode/Copilot lead guards are **not universal allowlists for arbitrary MCP or third-party tools**. All runtime restrictions depend on the adapter being active and loaded. Shell access can still modify files: these guards are **not an OS sandbox**.
+The lead's tool list is an allowlist on all three hosts: MCP and other third-party tools are not offered to the lead (sidekicks keep them), and shell, content search and web tools are blocked. All runtime restrictions depend on the adapter being active and loaded. Shell access can still modify files: these guards are **not an OS sandbox**.
 
 ### Optional Pi MXC tool sandbox
 

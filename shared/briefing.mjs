@@ -35,9 +35,11 @@ export async function loadBriefing(source = canonicalSkill) {
   for (const label of ['**Status**', '**Result**', '**Evidence / checks**', '**Open items**']) {
     if (!completion.includes(label)) throw new Error(`Canonical fusion-delegation skill is missing required completion and return guidance: ${label}.`);
   }
+  const reviewer = section('Reviewer contract');
   return {
     full: body,
+    lead: body.replace(reviewer, '').trim(),
     completion,
-    reviewer: section('Reviewer contract'),
+    reviewer,
   };
 }

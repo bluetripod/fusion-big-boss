@@ -26,7 +26,4 @@ permissions:
   - action: grep
     resource: "*"
     effect: deny
-  - action: glob
-    resource: "*"
-    effect: deny
 ---

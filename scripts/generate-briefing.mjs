@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { loadBriefing } from '../shared/briefing.mjs';
 
 const profiles = [
-  { path: 'com.github.copilot/agents/fusion.agent.md', kind: 'full', guidance: 'full' },
+  { path: 'com.github.copilot/agents/fusion.agent.md', kind: 'full', guidance: 'lead' },
   { path: 'com.github.copilot/agents/fusion-sidekick.agent.md', kind: 'completion', guidance: 'completion' },
   { path: 'com.github.copilot/agents/fusion-reviewer.agent.md', kind: 'reviewer', guidance: 'reviewer' },
 ];

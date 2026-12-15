@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Copilot CLI: the Fusion lead profile now has a `tools:` allowlist (view, glob, edit,
+  task and worker controls, skill, ask_user, todo), a "Tool contract" with exact call
+  templates, and a much shorter prompt (the reviewer contract and duplicated worker
+  lifecycle text are gone from the lead). Guard denials include a correct example call.
+  The lead may use `glob` to list file names; content search stays with the sidekick.
+- Shared delegation briefing: the lead delegates any precisely scoped task that does not
+  need lead-level judgment (cheaper sidekick), keeps ambiguity, design, diagnosis,
+  security calls, integration and review, and does trivial edits itself. Adds rules for
+  parallel writers and for verifying a coding sidekick's changes.
+- The lead's briefing no longer embeds the reviewer contract on any host.
+- OpenCode and Pi: the lead may list file names (`glob` / `find`) like the Copilot lead,
+  and its tool list is now an allowlist, so MCP and other third-party tools are no longer
+  offered to the lead (sidekicks keep them). Pi restores the previous tool set when
+  Fusion is turned off.
+
 ## 0.2.2 — 2026-11-16
 
 ### Fixed

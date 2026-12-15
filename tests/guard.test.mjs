@@ -1386,3 +1386,11 @@ test('bounded Git routing skips incidental text, retains chains and control stru
     assert.equal(containsGitCommand(input), false);
   }
 });
+
+test('lead may list file names with glob but cannot search contents or misuse view', async () => {
+  const f = fixture();
+  const guard = await installed(f);
+  assert.equal(await guard.tool('root', 'glob', { pattern: '**/*.mjs' }), undefined);
+  denies(await guard.tool('root', 'grep', { pattern: 'needle' }), /search file contents.*glob/);
+  denies(await guard.tool('root', 'view', { path: '/tmp/file.txt' }), /Example: view\(path=/);
+});

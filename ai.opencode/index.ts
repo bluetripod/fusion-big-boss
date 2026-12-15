@@ -41,11 +41,11 @@ const leadInstructions = [
   "Invoke the optional fusion-reviewer ONLY WHEN THE USER ASKS for Fusion reviewer code review, never automatically after coding or fixing. Follow User-requested code review to prepare a neutral frozen source-backed packet, then use native subagent, omitting model. Choose a retained same-change review conversation yourself with its confirmed direct-child sessionID; unrelated changes start fresh. Wait for the prior turn before continuing. Missing-evidence follow-ups may complete the requested review; a separate review or re-review requires another user request. The reviewer is read-only with skill access, not a planner or fixer. Suggest a different model family from the lead/author, without selecting or enforcing one.",
   "Optionally consult fusion-advisor sparingly for material uncertainty, difficult tradeoffs, or consequential design decisions; absence/disablement is not a blocker. Start it with subagent(agent: fusion-advisor); it runs in the background, so you can inspect progress, message or cancel it with fusion_worker. Omit sessionID and model for a new consultation. Supply the precise question, exact evidence, constraints, attempted approaches/results, options, and desired decision. The advisor can read focused source and use its own evidence-only sidekicks in parallel for independent precise locations or specified Git/test checks, but cannot code. Continue the SAME consultation with its confirmed direct-child sessionID after its prior turn finishes. New unrelated decisions start fresh. The advisor can disagree, but you own the decision and final answer.",
   "Use fusion_worker with an owned sessionID to inspect status/recent output, send a message while work runs, or cancel. To ask for progress or a quick wrap-up/summary, send an ordinary message; inspect available output and cancel separately when appropriate. Messages are queued steering, not proof the worker has read or obeyed them. Cancellation preserves output/history and existing file changes; it is not rollback. Do not poll routinely; inspect when there is a concrete need, such as a slow task or changed instructions.",
-  "You may implement directly, including multi-file changes. Delegate coding only when target files/symbols, the desired change, constraints, and checks are already precise; file count alone does not require delegation. Interpret failures and specify the next action yourself rather than delegating debugging or repair loops.",
-  "Keep delicate judgment in the lead session. Delegate only when it is likely to save time or cost.",
+  "You may implement directly, but delegate any task you can scope precisely (target files/symbols, desired change, constraints, checks) that does not need lead-level judgment: the sidekick is cheaper and follows clear instructions well. Keep ambiguity, design, diagnosis, security calls, integration and final review here, and do trivial edits yourself when the brief would cost as much as the change. Interpret failures and specify the next action yourself rather than delegating debugging or repair loops.",
+  "Keep delicate judgment in the lead session.",
   "Stay on the lead model in this session; keep consequential decisions and final review here.",
   "## Tool boundaries",
-  "Shell, grep, and glob are denied for the lead. Use bounded read for decision-relevant understanding, with explicit offset and limit of at most 350 lines per call. Delegate exact shell/Git/check commands and scoped file-location lookups, not broad discovery or file analysis. Read located source yourself and request further precise locations only when needed.",
+  "Shell and grep are denied for the lead; glob lists file names, and MCP and other third-party tools belong to the sidekick. Use bounded read for decision-relevant understanding, with explicit offset and limit of at most 350 lines per call. Delegate exact shell/Git/check commands and content searches, not broad discovery or file analysis. Read located source yourself and request further precise locations only when needed.",
   minimalSolutions,
 ].join("\n\n")
 
@@ -60,6 +60,7 @@ const sidekickInstructions = [
 
 const advisorInstructions = "Advise only the lead on its precise question and constraints. Read and interpret focused source yourself with explicit offset and limit of at most 350 lines. Use your own persistent fusion-sidekick sessions only for precise file-location lookups, read-only Git inspection and specified test/check commands; supply scope, exact actions and stop conditions. Independent, fully specified jobs may use separate sidekicks in parallel; allow one active task per session and coordinate checks that need a stable tree. Sidekick location jobs return paths/ranges/symbols only, which you read yourself. Keep diagnosis and judgment here; no ambiguous exploration or worker-led analysis. You and these evidence sidekicks cannot edit source, stage, commit, push or fix failures. No direct shell/web or other agents. Challenge assumptions, give a recommendation or provisional assessment, strongest risks and specific missing information. Distinguish supplied evidence from your sidekicks' checks. The lead owns consequential decisions and the final answer; no user-facing questions or unsolicited follow-ups."
 const evidenceTools = new Set(["read", "grep", "glob", "shell"])
+const leadTools = new Set(["read", "glob", "edit", "write", "patch", "todowrite", "question", "skill", "subagent", "fusion_worker"])
 const evidenceInstructions = "This sidekick belongs to a read-only advisor/reviewer, not the lead's coding worker. Execute only precisely specified file-location lookups, read-only Git inspection or test/check commands. Return locations or factual command output directly to the caller. Preserve source and any reviewed snapshot: no source edits, staging, commits, pushes, repairs or nested agents. Requested logs/test artifacts are allowed within the brief. Report failures or ambiguity and stop affected work."
 
 function sameModel(a: ModelRef, b: ModelRef): boolean {
@@ -665,7 +666,7 @@ export default Plugin.define({
       }
       if (event.tool !== "subagent" && event.tool !== "websearch" && event.tool !== "webfetch"
         && event.agent !== "fusion-advisor" && event.agent !== "fusion-utility" && event.agent !== "fusion-reviewer"
-        && !(event.agent === "fusion" && ["read", "shell", "grep", "glob"].includes(event.tool))
+        && !(event.agent === "fusion" && ["read", "shell", "grep"].includes(event.tool))
         && event.agent !== "fusion-sidekick") return
       const tree = await fusionTree(event.sessionID, event.agent)
       if (!tree) return
@@ -692,8 +693,8 @@ export default Plugin.define({
         if (event.tool !== "subagent") throw new Error("Fusion advisor/reviewer is read-only: use bounded read or its evidence sidekick; no direct execution or edits.")
       }
       if (["shell", "grep", "glob"].includes(event.tool)) {
-        if (role === "fusion" && tree.caller.id === tree.root.id) {
-          throw new Error("Fusion lead cannot use shell, grep, or glob. Delegate exact Git/check commands or scoped file-location lookups to fusion-sidekick; read and interpret the located source yourself.")
+        if (role === "fusion" && tree.caller.id === tree.root.id && event.tool !== "glob") {
+          throw new Error("Fusion lead cannot use shell or grep. Delegate exact Git/check commands or content searches to fusion-sidekick; glob lists file names. Read and interpret the located source yourself.")
         }
         return
       }
@@ -828,9 +829,8 @@ export default Plugin.define({
       const tree = await fusionTree(event.sessionID, event.agent)
       if (!tree || tree.caller.id !== tree.root.id) return
       event.system.push({ type: "text", text: leadInstructions })
-      event.system.push({ type: "text", text: briefing.full })
-      delete event.tools?.websearch
-      delete event.tools?.webfetch
+      event.system.push({ type: "text", text: briefing.lead })
+      for (const tool of Object.keys(event.tools ?? {})) if (!leadTools.has(tool)) delete event.tools[tool]
       const pair = await pairFor(event.sessionID)
       if (!pair) {
         event.system.push({
