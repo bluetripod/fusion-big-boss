@@ -17,6 +17,16 @@ function parts(value?: string) {
   return { model: hash < 0 ? choice : choice.slice(0, hash), effort: hash < 0 ? "default" : choice.slice(hash + 1), context }
 }
 
+/** RPC failures arrive as plain objects, not Error instances; show their message instead of "[object Object]". */
+function errorMessage(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (error && typeof error === "object") {
+    const message = (error as { message?: unknown }).message
+    return typeof message === "string" ? message : JSON.stringify(error)
+  }
+  return String(error)
+}
+
 export default Plugin.define({
   id: "fusion-mode.tui",
   setup(context) {
@@ -210,7 +220,7 @@ export default Plugin.define({
                   changes[role] = draft[role]
                 }
               } catch (error) {
-                context.ui.toast.show({ title: "Fusion setup failed", message: error instanceof Error ? error.message : String(error), variant: "error" })
+                context.ui.toast.show({ title: "Fusion setup failed", message: errorMessage(error), variant: "error" })
               }
             },
            }, {

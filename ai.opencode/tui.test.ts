@@ -347,6 +347,13 @@ test("server preflight rejection of a new draft creates no session or persisted 
   expect(h.navigated).toEqual([])
 })
 
+test("a server rejection that is not an Error instance still shows its message", async () => {
+  const reject = async () => { throw { type: "invalid_models", message: "The lead model kpn/x is not available." } }
+  const h = ui(["lead", "new", "openai/sol", "high", "default", "sidekick", "new", "openai/luna", "default", "apply"], {}, "existing", undefined, models, { validate: reject, configure: reject })
+  await h.run()
+  expect(h.toasts.at(-1).message).toBe("The lead model kpn/x is not available.")
+})
+
 test("every actor offers its recent model+effort choices; selecting one skips model and effort screens", async () => {
   const current = { lead: "openai/sol#high", sidekick: "openai/luna", advisor: "openai/sol#low" }
   const recent = {
