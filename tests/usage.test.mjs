@@ -24,6 +24,22 @@ test('usage combines model calls and preserves partial token and cost coverage',
   assert.match(rendered, /n\/a/);
 });
 
+test('provider totals appear only when more than one provider has usage', () => {
+  const multi = summarizeUsage([
+    { model: 'kpn-claude/sonnet', input: 100, output: 10, cacheRead: 0, cacheWrite: 0, cost: 1 },
+    { model: 'kpn-claude/haiku', input: 50, output: 5, cacheRead: 0, cacheWrite: 0, cost: 0.5 },
+    { model: 'kpn-openai/gpt', input: 7, output: 3, cacheRead: 0, cacheWrite: 0, cost: 0.25 },
+  ]);
+  const claude = multi.providers.find(row => row.model === 'kpn-claude');
+  assert.equal(claude.values.input, 150);
+  assert.equal(claude.values.cost, 1.5);
+  assert.equal(multi.providers.length, 2);
+  assert.match(formatUsage(multi, 1), /By provider[\s\S]*kpn-claude[\s\S]*kpn-openai[\s\S]*By model/);
+
+  const single = summarizeUsage([{ model: 'kpn-claude/sonnet', input: 1 }, { model: 'kpn-claude/haiku', input: 2 }]);
+  assert.doesNotMatch(formatUsage(single, 1), /By provider/);
+});
+
 test('empty sessions and invalid metrics never masquerade as measured zero usage', () => {
   assert.match(formatUsage(summarizeUsage([]), 1), /No recorded usage/);
   const report = summarizeUsage([{ model: 'p/a', input: NaN, output: -1, cacheRead: Infinity }]);
