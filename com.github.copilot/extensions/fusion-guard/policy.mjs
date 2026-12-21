@@ -16,7 +16,7 @@ const IMAGE_EXTENSIONS = new Set([
   '.png', '.apng', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff',
   '.ico', '.avif', '.heic', '.heif', '.jxl', '.svg',
 ]);
-const TASK_EXAMPLE = 'Example: task(agent_type="fusion-big-boss:fusion-sidekick", mode="background", description="…", prompt="…"); never pass model, reasoning_effort, context_tier or agent_id to task.';
+const TASK_EXAMPLE = 'Example: task(agent_type="fusion-big-boss:fusion-sidekick", name="…", timeout=0, description="…", prompt="…"); never pass mode, model, reasoning_effort, context_tier or agent_id to task.';
 const VIEW_EXAMPLE = 'Example: view(path="/abs/file.ext", view_range=[1, 350]).';
 const DELEGATE = 'Use the Fusion sidekick for precisely specified commands or file-location lookups; the lead reads and interprets source.';
 
@@ -24,6 +24,9 @@ const deny = (reason) => ({ permissionDecision: 'deny', permissionDecisionReason
 
 const hasTaskOverride = (toolName, args) => toolName === 'task' && args !== null
   && typeof args === 'object' && TASK_OVERRIDES.some((key) => key in args);
+
+// Copilot CLI runs a task in the background when timeout is 0; mode is ignored whenever timeout is set.
+const startsInBackground = (args) => args.timeout === 0 && !Object.hasOwn(args, 'mode');
 
 export const isGuardedTool = (toolName) => SHELL_TOOLS.has(toolName)
   || SEARCH_TOOLS.has(toolName) || WEB_TOOLS.has(toolName)
@@ -38,7 +41,7 @@ export function decideTool({ toolName, toolArgs }, file, descendant = false, rol
   if (descendant && ['fusion-reviewer', 'fusion-advisor'].includes(role) && toolName !== 'view') {
     if (role === 'fusion-reviewer' && toolName === 'skill' || ['write_agent', 'read_agent', 'fusion_cancel'].includes(toolName)) return undefined;
     if (toolName === 'task' && canonicalFusionRole(toolArgs?.agent_type) === 'fusion-sidekick'
-      && toolArgs.mode === 'background' && !hasTaskOverride(toolName, toolArgs)
+      && startsInBackground(toolArgs) && !hasTaskOverride(toolName, toolArgs)
       && !REUSE_SELECTORS.some(key => Object.hasOwn(toolArgs, key))) return undefined;
     return { permissionDecision: 'deny',
       permissionDecisionReason: 'Fusion advisor/reviewer is read-only: bounded text view, permitted native skills and its own evidence sidekick only; no direct shell, search, web or edits.' };
@@ -68,13 +71,10 @@ export function decideTool({ toolName, toolArgs }, file, descendant = false, rol
       && Object.hasOwn(toolArgs, 'agent_type')) {
         const fresh = !REUSE_SELECTORS.some((key) => Object.hasOwn(toolArgs, key));
         const requestedRole = canonicalFusionRole(toolArgs.agent_type);
-        if (fresh && requestedRole === 'fusion-sidekick'
-          && toolArgs.mode === 'background') return undefined;
-        if ((requestedRole === 'fusion-advisor' && ['sync', 'background'].includes(toolArgs.mode)
-          || requestedRole === 'fusion-reviewer' && toolArgs.mode === 'background')
-          && fresh) return undefined;
+        if (fresh && startsInBackground(toolArgs)
+          && ['fusion-sidekick', 'fusion-advisor', 'fusion-reviewer'].includes(requestedRole)) return undefined;
     }
-    return deny(`Fusion lead task calls require a fresh fusion-sidekick, fusion-advisor, or user-requested fusion-reviewer with mode: background (advisor also supports sync); continue an idle related background worker with write_agent(agent_id, message). ${TASK_EXAMPLE}`);
+    return deny(`Fusion lead task calls require a fresh fusion-sidekick, fusion-advisor, or user-requested fusion-reviewer started in the background with timeout: 0 and no mode; wait with read_agent(agent_id, wait: true) and continue an idle related background worker with write_agent(agent_id, message). ${TASK_EXAMPLE}`);
   }
   if (toolName !== 'view') return undefined;
 

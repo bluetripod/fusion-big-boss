@@ -98,7 +98,7 @@ async function installed(f) {
       { sessionId, prompt }, { sessionId: f.session.sessionId }),
     result: (failed = false, sessionId = f.session.sessionId) => hooks[failed ? 'onPostToolUseFailure' : 'onPostToolUse']?.(
       { sessionId, toolName: 'task',
-        toolArgs: { agent_type: 'fusion-sidekick', mode: 'background' } }, { sessionId: f.session.sessionId }),
+        toolArgs: { agent_type: 'fusion-sidekick', timeout: 0 } }, { sessionId: f.session.sessionId }),
   };
 }
 
@@ -323,7 +323,7 @@ test('verified coding sidekick runs Git and native web retrieval but cannot dele
   }
   assert.equal(await h.tool('sidekick', 'write_bash', { shellId: 'session', input: 'git diff\n' }), undefined);
   assert.equal(await h.tool('sidekick', 'web_fetch', { url: 'https://example.invalid/source' }), undefined);
-  denies(await h.tool('sidekick', 'task', { agent_type: 'fusion-utility', mode: 'background' }), /cannot delegate/);
+  denies(await h.tool('sidekick', 'task', { agent_type: 'fusion-utility', timeout: 0 }), /cannot delegate/);
   denies(await h.tool('sidekick', 'write_agent', { agent_id: 'task-sidekick' }), /cannot delegate/);
   denies(await h.tool('root', 'bash', { command: 'git status' }), /Fusion lead cannot run/);
   denies(await h.tool('root', 'web_fetch', { url: 'https://example.invalid/source' }), /sidekick/);
@@ -338,7 +338,7 @@ test('verified coding sidekick runs Git and native web retrieval but cannot dele
 test('direct reviewer task without a command validates configuration and fresh background bounds', async () => {
   const f = fixture(); reviewReady(f);
   const h = await installed(f);
-  const args = { agent_type: 'fusion-big-boss:fusion-reviewer', mode: 'background' };
+  const args = { agent_type: 'fusion-big-boss:fusion-reviewer', timeout: 0 };
   const launch = extra => h.tool('root', 'task', { ...args, ...extra });
   assert.equal(await launch(), undefined);
   for (const key of ['model', 'reasoning_effort', 'context_tier']) {
@@ -365,7 +365,7 @@ test('reviewer delegation validates exact enabled model settings and fails close
     if (failure === 'metadata') f.state.settingsFailure = true;
     if (failure === 'catalog') f.session.rpc.model.list = async () => { throw new Error('unavailable'); };
     if (failure === 'identity') f.state.agentFailure = true;
-    const launch = () => h.tool('root', 'task', { agent_type: key, mode: 'background' });
+    const launch = () => h.tool('root', 'task', { agent_type: key, timeout: 0 });
     denies(await launch(), /verify|confirm|disabled|effort|unavailable/i);
     f.state.settingsFailure = false; f.state.agentFailure = false;
     f.session.rpc.model.list = catalog;
@@ -535,15 +535,15 @@ for (const caller of ['reviewer', 'advisor']) test(`${caller} delegates only to 
   f.state.append([...spawn('sidekick', 'fusion-sidekick'), ...spawn(caller, `fusion-big-boss:fusion-${caller}`)]);
   f.state.tasks.push({ type: 'agent', id: 'review-task', agentType: `fusion-big-boss:fusion-${caller}`, toolCallId: `call-${caller}`, status: 'running' });
   const h = await installed(f);
-  assert.equal(await h.tool(caller, 'task', { agent_type: 'fusion-sidekick', mode: 'background', prompt: 'Find parseModel in ai.opencode/index.ts; locations only' }), undefined);
+  assert.equal(await h.tool(caller, 'task', { agent_type: 'fusion-sidekick', timeout: 0, prompt: 'Find parseModel in ai.opencode/index.ts; locations only' }), undefined);
   f.state.append(spawn('evidence', 'fusion-sidekick', caller, 'review-task'), true);
   f.state.tasks.push({ type: 'agent', id: 'evidence-task', agentType: 'fusion-sidekick', toolCallId: 'call-evidence', status: 'idle' });
   assert.equal(await h.tool(caller, 'write_agent', { agent_id: 'evidence-task', message: 'Run git diff -- ai.opencode/index.ts' }), undefined);
   assert.equal(await h.tool(caller, 'read_agent', { agent_id: 'evidence-task' }), undefined);
   denies(await h.tool(caller, 'write_agent', { agent_id: 'task-sidekick' }), /owner|own/);
   denies(await h.tool('root', 'write_agent', { agent_id: 'evidence-task' }), /own|borrow/);
-  denies(await h.tool(caller, 'task', { agent_type: 'fusion-advisor', mode: 'background' }), /read-only/);
-  const another = await h.tool(caller, 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+  denies(await h.tool(caller, 'task', { agent_type: 'fusion-advisor', timeout: 0 }), /read-only/);
+  const another = await h.tool(caller, 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
   if (caller === 'reviewer') denies(another, /persistent sidekick/);
   else assert.equal(another, undefined);
   f.state.tasks.at(-1).status = 'running';
@@ -573,7 +573,7 @@ test('direct reviewer delegation uses only the current attachment after same-roo
     if (!sameRoot) next.session.sessionId = 'next-root';
     session = next.session; roles.subscribe(session);
     const launch = (root = session.sessionId) => hooks.onPreToolUse({ sessionId: root, toolName: 'task', toolArgs: {
-      agent_type: 'fusion-big-boss:fusion-reviewer', mode: 'background',
+      agent_type: 'fusion-big-boss:fusion-reviewer', timeout: 0,
     } }, { sessionId: root });
     if (!sameRoot) denies(await launch('root'), /no longer attached/);
     assert.equal(await launch(), undefined);
@@ -599,7 +599,7 @@ for (const caller of ['root', 'reviewer', 'advisor']) test(`${caller} delegation
     return settings(...args);
   };
   const launch = () => hooks.onPreToolUse({ sessionId: caller, toolName: 'task', toolArgs: {
-    agent_type: caller === 'root' ? 'fusion-big-boss:fusion-reviewer' : 'fusion-sidekick', mode: 'background',
+    agent_type: caller === 'root' ? 'fusion-big-boss:fusion-reviewer' : 'fusion-sidekick', timeout: 0,
   } }, { sessionId: 'root' });
   const stale = launch();
   await checking;
@@ -641,7 +641,7 @@ test('old in-flight root identity replies cannot change current attachment tool 
     if (prompt) assert.equal(await stale, undefined);
     else denies(await stale, /Cannot verify/);
     assert.equal(await hooks.onPreToolUse({ sessionId: 'root', toolName: 'task', toolArgs: {
-      agent_type: 'fusion-big-boss:fusion-reviewer', mode: 'background',
+      agent_type: 'fusion-big-boss:fusion-reviewer', timeout: 0,
     } }, { sessionId: 'root' }), undefined);
   }
 });
@@ -690,8 +690,8 @@ test('packaged lead activates guard, role-aware child routing, and advisor promp
   denies(await h.tool('root', 'web_search', { query: 'anything' }), /sidekick/);
   assert.equal(await h.tool('sidekick', 'bash', { command: 'npm test' }), undefined);
   assert.equal(await h.tool('sidekick', 'web_search', { query: 'anything' }), undefined);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background', model: 'override' }), /must omit model/);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', mode: 'background' }), /disabled in \/subagents/);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0, model: 'override' }), /must omit model/);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', timeout: 0 }), /disabled in \/subagents/);
   const notice = await h.prompt('root');
   assert.deepEqual(Object.keys(notice), ['additionalContext']);
   assert.match(notice.additionalContext, /advisor: disabled/);
@@ -711,7 +711,7 @@ test('loose user Fusion supports 350-line root views while delegation bounds sta
   assert.equal(await h.tool('root', 'view', { path: leadPath, view_range: [25, 374] }), undefined);
   assert.equal(await h.tool('root', 'write_agent', { agent_id: 'task-sidekick' }), undefined);
   denies(await h.tool('root', 'write_agent', { agent_id: 'unknown-task' }), /Cannot confirm/);
-  denies(await h.tool('sidekick', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /cannot delegate/);
+  denies(await h.tool('sidekick', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /cannot delegate/);
   denies(await h.tool('sidekick', 'write_agent', { agent_id: 'task-sidekick' }), /cannot delegate/);
 });
 
@@ -750,15 +750,25 @@ test('lead view inspects real files rather than trusting the requested path or e
 test('lead can launch independent sidekicks with fresh background calls', async () => {
   const f = fixture(); f.state.append(spawn('sidekick', 'fusion-sidekick'));
   const h = await installed(f);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), undefined);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), undefined);
   for (const args of [
-    { agent_type: 'fusion-sidekick', mode: 'sync' },
-    { agent_type: 'fusion-sidekick', mode: 'background', agent_id: 'previous' },
-    { agent_type: 'fusion-advisor', mode: 'background', sessionID: 'previous' },
-    { agent_type: 'fusion-utility', mode: 'background' },
+    { agent_type: 'fusion-sidekick', timeout: 0, mode: 'sync' },
+    { agent_type: 'fusion-sidekick', timeout: 0, agent_id: 'previous' },
+    { agent_type: 'fusion-advisor', timeout: 0, sessionID: 'previous' },
+    { agent_type: 'fusion-utility', timeout: 0 },
   ]) denies(await h.tool('root', 'task', args), /fresh|background/);
   for (const override of ['model', 'reasoning_effort', 'context_tier']) {
-    denies(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background', [override]: 'override' }), /must omit model/);
+    denies(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0, [override]: 'override' }), /must omit model/);
+  }
+});
+
+test('lead task launches are allowed only with timeout 0 and no mode key', async () => {
+  const f = fixture(); f.state.append(spawn('sidekick', 'fusion-sidekick'));
+  const h = await installed(f);
+  const launch = args => h.tool('root', 'task', { agent_type: 'fusion-sidekick', ...args });
+  assert.equal(await launch({ timeout: 0 }), undefined);
+  for (const args of [{}, { timeout: 30 }, { mode: 'background' }, { timeout: 0, mode: 'background' }, { timeout: 0, mode: 'sync' }]) {
+    assert.equal((await launch(args))?.permissionDecision, 'deny', JSON.stringify(args));
   }
 });
 
@@ -767,7 +777,7 @@ test('lead can launch sidekicks alongside verified workers in any known status',
     const f = fixture(); f.state.tasks[0].status = status;
     f.state.append(spawn('sidekick', 'fusion-big-boss:fusion-sidekick'));
     const h = await installed(f);
-    const decision = await h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+    const decision = await h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
     assert.equal(decision, undefined, status);
   }
 });
@@ -780,7 +790,7 @@ for (const caller of ['root', 'advisor']) test(`${caller} admits independent sid
     f.state.tasks.push({ type: 'agent', id: 'advisor-task', agentType: 'fusion-big-boss:fusion-advisor', toolCallId: 'call-advisor', status: 'running' });
   }
   const h = await installed(f);
-  const launch = () => h.tool(caller, 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+  const launch = () => h.tool(caller, 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
   for (const decision of await Promise.all([launch(), launch()])) assert.equal(decision, undefined);
   for (const id of ['first', 'second']) {
     f.state.append(spawn(id, 'fusion-sidekick', caller === 'root' ? null : caller, caller === 'root' ? undefined : 'advisor-task'), true);
@@ -809,7 +819,7 @@ test('reviewer sidekick launch is reserved until start evidence or tool outcome'
   f.state.tasks = [{ type: 'agent', id: 'review-task', agentType: 'fusion-big-boss:fusion-reviewer', toolCallId: 'call-reviewer', status: 'running' }];
   f.state.append(spawn('reviewer', 'fusion-big-boss:fusion-reviewer'));
   const h = await installed(f);
-  const launch = () => h.tool('reviewer', 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+  const launch = () => h.tool('reviewer', 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
   const decisions = await Promise.all([launch(), launch()]);
   assert.equal(decisions.filter(decision => decision === undefined).length, 1);
   denies(decisions.find(decision => decision !== undefined), /pending|starting/i);
@@ -827,7 +837,7 @@ test('reviewer sidekick launch is reserved until start evidence or tool outcome'
 
 test('fresh sidekick fails closed on unavailable status or unverified ownership and can recover', async () => {
   const f = fixture(); const h = await installed(f);
-  const launch = () => h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+  const launch = () => h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
   denies(await launch(), /Cannot verify|Cannot confirm/);
   f.state.append(spawn('sidekick', 'fusion-big-boss:fusion-sidekick'));
   delete f.state.tasks[0].status;
@@ -851,11 +861,11 @@ test('fresh sidekick delegation requires enabled required model and explicit eff
     if (invalid === 'inherit') entry.effortLevel = 'inherit';
     if (invalid === 'unknown') f.state.settingsFailure = true;
     const h = await installed(f);
-    denies(await h.tool('root', 'task', { agent_type: name, mode: 'background' }), /model.*effort.*Model enforcement: required.*\/subagents/i);
+    denies(await h.tool('root', 'task', { agent_type: name, timeout: 0 }), /model.*effort.*Model enforcement: required.*\/subagents/i);
     f.state.settingsFailure = false;
     f.state.subagents.disabledSubagents = [];
     f.state.subagents.agents[name] = { model: 'user-choice', effortLevel: 'high', modelPolicy: 'required' };
-    assert.equal(await h.tool('root', 'task', { agent_type: name, mode: 'background' }), undefined, invalid);
+    assert.equal(await h.tool('root', 'task', { agent_type: name, timeout: 0 }), undefined, invalid);
   }
 });
 
@@ -868,7 +878,7 @@ test('workers without explicit effort require a confirmed no-effort model', asyn
       let model = { id: 'selected', supportedReasoningEfforts: ['high'] };
       f.session.rpc.model = { list: async () => ({ list: model ? [model] : [] }) };
       const h = await installed(f);
-      const launch = () => h.tool('root', 'task', { agent_type: name, mode: 'background' });
+      const launch = () => h.tool('root', 'task', { agent_type: name, timeout: 0 });
       denies(await launch(), /explicit.*effort/i);
       model = undefined;
       denies(await launch(), /not confirmed|Cannot verify/);
@@ -882,15 +892,15 @@ test('worker settings use the exact requested namespaced key', async () => {
   const f = fixture(); f.state.tasks = [];
   delete f.state.subagents.agents['fusion-big-boss:fusion-sidekick'];
   const h = await installed(f);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-sidekick', mode: 'background' }), /Cannot confirm/);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), undefined);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-sidekick', timeout: 0 }), /Cannot confirm/);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), undefined);
 });
 
 test('independent sidekick launch requires unique same-root task and start correlation', async () => {
   const f = fixture();
   f.state.append(spawn('sidekick', 'fusion-big-boss:fusion-sidekick'));
   const h = await installed(f);
-  const launch = () => h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+  const launch = () => h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
   assert.equal(await launch(), undefined);
   f.state.tasks.push({ ...f.state.tasks[0] });
   denies(await launch(), /Cannot verify.*owner\/parent/);
@@ -903,7 +913,7 @@ test('independent sidekick launch requires unique same-root task and start corre
 test('independent sidekick check replays a missed start and fails closed if evidence is unavailable', async () => {
   const f = fixture();
   const h = await installed(f);
-  const launch = () => h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+  const launch = () => h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
   denies(await launch(), /owner|parent/i);
   f.state.append(spawn('sidekick', 'fusion-sidekick')); // no live event notification
   assert.equal(await launch(), undefined);
@@ -958,13 +968,13 @@ test('foreign and obsolete role names cannot inherit verified sidekick permissio
     ...spawn('nested-utility', 'fusion-big-boss:fusion-utility', 'sidekick', 'task-sidekick'),
     ...spawn('foreign', 'foreign:fusion-sidekick')]);
   const h = await installed(f);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-sidekick', mode: 'background' }), undefined);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-utility', mode: 'background' }), /fresh/);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-sidekick', timeout: 0 }), undefined);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-utility', timeout: 0 }), /fresh/);
   denies(await h.tool('nested-utility', 'web_fetch', { url: 'https://example.invalid' }), /Cannot verify/);
   denies(await h.tool('nested-utility', 'bash', { command: 'git status' }), /Cannot verify/);
   assert.equal(await h.tool('root', 'write_agent', { agent_id: 'task-sidekick' }), undefined);
-  denies(await h.tool('root', 'task', { agent_type: 'foreign:fusion-sidekick', mode: 'background' }), /fresh/);
-  denies(await h.tool('foreign', 'task', { agent_type: 'fusion-big-boss:fusion-sidekick', mode: 'background' }), /Cannot verify/);
+  denies(await h.tool('root', 'task', { agent_type: 'foreign:fusion-sidekick', timeout: 0 }), /fresh/);
+  denies(await h.tool('foreign', 'task', { agent_type: 'fusion-big-boss:fusion-sidekick', timeout: 0 }), /Cannot verify/);
   denies(await h.tool('root', 'write_agent', { agent_id: 'task-foreign' }), /Cannot confirm/);
 });
 
@@ -980,22 +990,22 @@ test('advisor settings and follow-ups use the exact requested or targeted role k
   } };
   const h = await installed(f);
   assert.match((await h.prompt('root')).additionalContext, /advisor: disabled/);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', mode: 'background' }), /disabled/);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', timeout: 0 }), /disabled/);
   denies(await h.tool('root', 'write_agent', { agent_id: 'advisor-qualified' }), /disabled/);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-advisor', mode: 'background' }), undefined);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-advisor', timeout: 0 }), undefined);
   assert.equal(await h.tool('root', 'write_agent', { agent_id: 'advisor-loose' }), undefined);
   f.state.subagents.disabledSubagents = ['fusion-advisor'];
   assert.match((await h.prompt('root')).additionalContext, /configured and not disabled/);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', mode: 'background' }), undefined);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', timeout: 0 }), undefined);
   assert.equal(await h.tool('root', 'write_agent', { agent_id: 'advisor-qualified' }), undefined);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-advisor', mode: 'background' }), /disabled/);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-advisor', timeout: 0 }), /disabled/);
   denies(await h.tool('root', 'write_agent', { agent_id: 'advisor-loose' }), /disabled/);
   denies(await h.tool('root', 'write_agent', { agent_ids: ['advisor-qualified', 'advisor-loose'] }), /one explicit agent_id/);
-  denies(await h.tool('root', 'task', { agent_type: 'foreign:fusion-advisor', mode: 'background' }), /fresh/);
+  denies(await h.tool('root', 'task', { agent_type: 'foreign:fusion-advisor', timeout: 0 }), /fresh/);
   f.state.subagents = { agents: { 'fusion-advisor': ready } };
   assert.match((await h.prompt('root')).additionalContext, /not configured/);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', mode: 'background' }), /Cannot confirm/);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-advisor', mode: 'background' }), undefined);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', timeout: 0 }), /Cannot confirm/);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-advisor', timeout: 0 }), undefined);
   const loose = fixture(looseLead);
   loose.state.subagents = { disabledSubagents: ['fusion-advisor'], agents: {
     'fusion-big-boss:fusion-advisor': ready,
@@ -1016,20 +1026,30 @@ test('foreground sidekick cannot receive verified background permissions', async
   denies(await h.tool('sidekick', 'bash', { command: 'git status' }), /Cannot verify/);
 });
 
-test('foreground advisor has verified read-only identity and can launch only owned evidence', async () => {
+test('foreground advisor is not verified and sync advisor launches are denied', async () => {
   const f = fixture(); advisorReady(f, 'fusion-advisor');
   f.state.tasks = [{ type: 'agent', id: 'advisor-task', agentType: 'fusion-advisor', toolCallId: 'call-advisor', status: 'running', executionMode: 'sync' }];
   const events = spawn('advisor', 'fusion-advisor'); events[1].data.executionMode = 'sync';
   f.state.append(events);
   const h = await installed(f);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-advisor', mode: 'sync' }), undefined);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-advisor', timeout: 0, mode: 'sync' }), /background/);
+  denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /Cannot verify/);
+  denies(await h.tool('root', 'write_agent', { agent_id: 'advisor-task' }), /background/);
+});
+
+test('background advisor has verified read-only identity and can launch only owned evidence', async () => {
+  const f = fixture(); advisorReady(f, 'fusion-advisor');
+  f.state.tasks = [{ type: 'agent', id: 'advisor-task', agentType: 'fusion-advisor', toolCallId: 'call-advisor', status: 'running', executionMode: 'background' }];
+  f.state.append(spawn('advisor', 'fusion-advisor'));
+  const h = await installed(f);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-advisor', timeout: 0 }), undefined);
   assert.equal(await h.tool('advisor', 'view', { path: leadPath, view_range: [1, 20] }), undefined);
   denies(await h.tool('advisor', 'edit', { path: leadPath }), /read-only/);
-  assert.equal(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), undefined);
+  assert.equal(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), undefined);
+  denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0, mode: 'background' }), /read-only/);
   f.state.append(spawn('evidence', 'fusion-sidekick', 'advisor', 'advisor-task'), true);
   f.state.tasks.push({ type: 'agent', id: 'evidence-task', agentType: 'fusion-sidekick', toolCallId: 'call-evidence', status: 'idle' });
   assert.equal(await h.tool('advisor', 'write_agent', { agent_id: 'evidence-task' }), undefined);
-  denies(await h.tool('root', 'write_agent', { agent_id: 'advisor-task' }), /background/);
 });
 
 test('disabled or unavailable coding workers remain readable and cancellable but reject continuation', async () => {
@@ -1063,7 +1083,7 @@ for (const caller of ['advisor', 'reviewer']) test(`${caller} revalidates its ow
     if (fault === 'disabled') f.state.subagents.disabledSubagents.push(name);
     if (fault === 'missing') delete f.state.subagents.agents[name];
     if (fault === 'changed-model') f.state.subagents.agents[name].model = caller === 'advisor' ? 'selected-reviewer' : 'user-choice';
-    denies(await h.tool(caller, 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /disabled|confirm|model/);
+    denies(await h.tool(caller, 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /disabled|confirm|model/);
     denies(await h.tool(caller, 'write_agent', { agent_id: 'evidence-task' }), /disabled|confirm|model/);
     assert.equal(await h.tool(caller, 'read_agent', { agent_id: 'evidence-task' }), undefined);
     f.state.tasks[1].status = 'running';
@@ -1088,10 +1108,10 @@ test('Off retains coding and evidence role boundaries and permits owned status/c
   denies(await h.tool('root', 'write_agent', { agent_id: 'task-sidekick', message: 'Continue' }), /off/);
   denies(await h.tool('root', 'write_agent', { scope: 'children', message: 'Continue' }), /off/);
   assert.equal(await h.tool('sidekick', 'web_search', { query: 'API docs' }), undefined);
-  denies(await h.tool('sidekick', 'task', { agent_type: 'build', mode: 'background' }), /cannot delegate/);
+  denies(await h.tool('sidekick', 'task', { agent_type: 'build', timeout: 0 }), /cannot delegate/);
   denies(await h.tool('sidekick', 'write_agent', { agent_id: 'advisor-task' }), /cannot delegate/);
   denies(await h.tool('evidence', 'web_search', { query: 'anything' }), /evidence/);
-  denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /off/);
+  denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /off/);
   assert.equal(await h.tool('advisor', 'read_agent', { agent_id: 'evidence-task' }), undefined);
   assert.equal((await h.cancel('root', 'advisor-task')).target.confirmedStopped, true);
 });
@@ -1102,7 +1122,7 @@ test('cancellation closes advisor evidence admission during RPC and after acknow
     f.state.tasks = [{ type: 'agent', id: 'advisor-task', agentType: 'fusion-advisor', toolCallId: 'call-advisor', status: 'running' }];
     f.state.append(spawn('advisor', 'fusion-advisor'));
     const h = await installed(f);
-    const launch = () => h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+    const launch = () => h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
     let release; let entered;
     const stopping = new Promise(resolve => { entered = resolve; });
     f.session.rpc.tasks.cancel = async () => {
@@ -1140,9 +1160,9 @@ test('a duplicate pending cancellation cannot reopen the original cancelled owne
   await stopping;
   try {
     await h.cancel('root', 'advisor-task').catch(() => {});
-    denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /cancellation/);
+    denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /cancellation/);
   } finally { release(); await pending; }
-  denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /cancellation/);
+  denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /cancellation/);
 });
 
 test('parent cancellation racing with evidence settings validation closes late admission', async () => {
@@ -1154,7 +1174,7 @@ test('parent cancellation racing with evidence settings validation closes late a
   const checking = new Promise(resolve => { entered = resolve; });
   const settings = f.session.connection.sendRequest;
   f.session.connection.sendRequest = async (...args) => { entered(); await new Promise(resolve => { release = resolve; }); return settings(...args); };
-  const pending = h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+  const pending = h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
   await checking;
   assert.equal((await h.cancel('root', 'advisor-task')).target.confirmedStopped, true);
   f.session.connection.sendRequest = settings; release();
@@ -1167,7 +1187,7 @@ test('only a successful, current-generation native continuation reopens cancelle
   f.state.tasks = [parent]; f.state.append(spawn('advisor', 'fusion-advisor'));
   f.session.rpc.tasks.cancel = async () => ({ cancelled: true });
   const h = await installed(f);
-  const launch = () => h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', mode: 'background' });
+  const launch = () => h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 });
   const startWrite = id => f.state.append([event('tool.execution_start', null, {
     toolName: 'write_agent', toolCallId: id, arguments: { agent_id: parent.id, message: 'Continue' },
   })], true);
@@ -1206,8 +1226,8 @@ test('a replacement task ID is neither cancelled nor locked by an older request'
   assert.equal(result.target.requested, false);
   assert.match(result.target.error, /identity changed/);
   assert.equal(f.state.tasks[0].status, 'running');
-  denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /caller task/);
-  assert.equal(await h.tool('replacement', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), undefined);
+  denies(await h.tool('advisor', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /caller task/);
+  assert.equal(await h.tool('replacement', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), undefined);
 });
 
 test('advisor cannot fetch, run Git directly, invoke other roles or borrow the lead sidekick', async () => {
@@ -1218,7 +1238,7 @@ test('advisor cannot fetch, run Git directly, invoke other roles or borrow the l
   denies(await h.tool('advisor', 'web_fetch', { url: 'https://example.invalid' }), /sidekick/);
   denies(await h.tool('advisor', 'bash', { command: 'git status' }), /read-only/);
   for (const role of ['fusion-advisor', 'fusion-utility']) {
-    denies(await h.tool('advisor', 'task', { agent_type: role, mode: 'background' }), /read-only/);
+    denies(await h.tool('advisor', 'task', { agent_type: role, timeout: 0 }), /read-only/);
   }
   for (const tool of ['write_agent', 'read_agent']) {
     denies(await h.tool('advisor', tool, { agent_id: 'task-sidekick' }), /owner|own/);
@@ -1232,11 +1252,11 @@ test('advisor status and authorization refresh after a user-setting toggle witho
     model: 'user-choice', effortLevel: 'high', modelPolicy: 'required',
   } } };
   assert.match((await h.prompt('root')).additionalContext, /configured and not disabled/);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', mode: 'background' }), undefined);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', timeout: 0 }), undefined);
   f.state.settingsFailure = true;
   assert.match((await h.prompt('root')).additionalContext, /status unavailable/);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', mode: 'background' }), /Cannot verify/);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /Cannot verify/);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', timeout: 0 }), /Cannot verify/);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /Cannot verify/);
 });
 
 test('advisor omitted effort stays unconfigured for models with effort choices', async () => {
@@ -1248,10 +1268,10 @@ test('advisor omitted effort stays unconfigured for models with effort choices',
   }] }) };
   const h = await installed(f);
   assert.match((await h.prompt('root')).additionalContext, /not configured/);
-  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', mode: 'background' }), /explicit supported advisor effort/);
+  denies(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', timeout: 0 }), /explicit supported advisor effort/);
   hasEffortSelector = false;
   assert.match((await h.prompt('root')).additionalContext, /configured and not disabled/);
-  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', mode: 'background' }), undefined);
+  assert.equal(await h.tool('root', 'task', { agent_type: 'fusion-big-boss:fusion-advisor', timeout: 0 }), undefined);
 });
 
 test('foreign same-named plugin and unrelated agents never inherit Fusion restrictions', async () => {
@@ -1314,7 +1334,7 @@ test('descendant-created workers never acquire direct-root sidekick permissions'
   for (const id of ['nested', 'missing-parent']) {
     denies(await h.tool(id, 'web_fetch', { url: 'https://example.invalid' }), /Cannot verify/);
     denies(await h.tool(id, 'bash', { command: 'git status' }), /Cannot verify/);
-    denies(await h.tool(id, 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /Cannot verify/);
+    denies(await h.tool(id, 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /Cannot verify/);
   }
 });
 
@@ -1326,7 +1346,7 @@ test('first child tool can backfill missed events; conflicting child identity fa
   f.state.append([event('subagent.started', 'sidekick', { agentName: 'fusion-advisor',
     agentType: 'fusion-advisor', toolCallId: 'call-sidekick', executionMode: 'background',
   })], true);
-  denies(await h.tool('sidekick', 'task', { agent_type: 'fusion-sidekick', mode: 'background' }), /Cannot verify/);
+  denies(await h.tool('sidekick', 'task', { agent_type: 'fusion-sidekick', timeout: 0 }), /Cannot verify/);
   denies(await h.tool('sidekick', 'web_fetch', { url: 'https://example.invalid' }), /Cannot verify/);
 });
 

@@ -52,7 +52,7 @@ test('extension entrypoint actually joins and installs an enforcing pre-tool hoo
     await commands.find(command => command.name === 'fusion').handler({ sessionId: 'root', args: 'status' });
     assert.match(notices.at(-1), /Fusion on/);
     const review = () => hooks.onPreToolUse(
-      { sessionId: 'root', toolName: 'task', toolArgs: { agent_type: 'fusion-big-boss:fusion-reviewer', mode: 'background' } },
+      { sessionId: 'root', toolName: 'task', toolArgs: { agent_type: 'fusion-big-boss:fusion-reviewer', timeout: 0 } },
       { sessionId: 'root' });
     assert.equal(await review(), undefined, 'entrypoint must support direct configured reviewer delegation');
   `;

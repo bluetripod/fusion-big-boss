@@ -97,7 +97,7 @@ export function createRoleResolver(getSession) {
     if (conflictedStarts.has(id)) return null;
     const record = starts.get(id);
     if (!record?.role || typeof record.callId !== 'string') return null;
-    if (record.mode !== 'background' && !(record.role === 'fusion-advisor' && record.mode === 'sync')) return null;
+    if (record.mode !== 'background') return null;
     const call = calls.get(record.callId);
     if (!call || conflictedCalls.has(record.callId) || call.name !== 'task') return null;
     if (record.parentId === null && call.agentId === null) return record.role;

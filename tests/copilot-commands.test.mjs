@@ -129,13 +129,13 @@ test('installed CopilotSession supports picker, Apply, direct reviewer start/res
   assert.equal(state.live.agents[`${prefix}fusion-sidekick`].model, 'p/sidekick');
   const hooks = createHooks(() => session);
   assert.equal(await hooks.onPreToolUse({ sessionId: 'root', toolName: 'task',
-    toolArgs: { agent_type: `${prefix}fusion-sidekick`, mode: 'background' } }, { sessionId: 'root' }), undefined);
+    toolArgs: { agent_type: `${prefix}fusion-sidekick`, timeout: 0 } }, { sessionId: 'root' }), undefined);
   await run('reviewer=p/advisor#high');
   const roles = createRoleResolver(() => session);
   roles.subscribe(session);
   const reviewHooks = createHooks(() => session, undefined, roles);
   assert.equal(await reviewHooks.onPreToolUse({ sessionId: 'root', toolName: 'task',
-    toolArgs: { agent_type: `${prefix}fusion-reviewer`, mode: 'background' } }, { sessionId: 'root' }), undefined);
+    toolArgs: { agent_type: `${prefix}fusion-reviewer`, timeout: 0 } }, { sessionId: 'root' }), undefined);
   const task = { type: 'agent', id: 'review-task', agentType: `${prefix}fusion-reviewer`, toolCallId: 'review-call', status: 'idle' };
   state.tasks.push(task);
   state.events = [
@@ -413,7 +413,7 @@ test('native reasoning and context choices apply to lead/workers and survive his
   state.live.agents[`${prefix}fusion-sidekick`] = { model: 'gpt-5.4', modelPolicy: 'required', effortLevel: 'default' };
   state.settings.subagents.value = state.live;
   assert.equal((await hooks.onPreToolUse({ sessionId: 'root', toolName: 'task',
-    toolArgs: { agent_type: `${prefix}fusion-sidekick`, mode: 'background' } }, { sessionId: 'root' })).permissionDecision, 'deny');
+    toolArgs: { agent_type: `${prefix}fusion-sidekick`, timeout: 0 } }, { sessionId: 'root' })).permissionDecision, 'deny');
 });
 
 test('advertised context tiers validate text choices and retain distinct recent context choices', async (t) => {
@@ -519,7 +519,7 @@ test('text Apply selects the packaged lead, merges settings, disables advisor an
   assert.deepEqual(state.live, subagents);
   const hooks = createHooks(() => session);
   assert.equal(await hooks.onPreToolUse({ sessionId: 'root', toolName: 'task',
-    toolArgs: { agent_type: `${prefix}fusion-sidekick`, mode: 'background' } }, { sessionId: 'root' }), undefined);
+    toolArgs: { agent_type: `${prefix}fusion-sidekick`, timeout: 0 } }, { sessionId: 'root' }), undefined);
   assert.match((await hooks.onUserPromptSubmitted({ sessionId: 'root' }, { sessionId: 'root' })).additionalContext, /advisor: disabled/);
   assert.equal((await history.load()).last.sidekick.model, 'p/sidekick');
   assert.equal((await history.load()).recents.advisor.length, 0);

@@ -93,7 +93,7 @@ The lead sends the assignment in a tool call that starts a background sidekick c
 | Host | Start / continue an assignment | Inspect / steer / cancel |
 | :--- | :--- | :--- |
 | **OpenCode** | `subagent` (always background); reuse its `sessionID` for follow-ups | `fusion_worker`: `status`, `message`, `cancel` |
-| **Copilot CLI** | `task` with `mode: background`; `write_agent` continues an idle worker | `read_agent`, `write_agent`, `fusion_cancel` |
+| **Copilot CLI** | `task` with `timeout: 0` (background; no `mode`); `write_agent` continues an idle worker | `read_agent`, `write_agent`, `fusion_cancel` |
 | **Pi** | `fusion_delegate` with `background: true`; reuse its `sessionID` for follow-ups | `fusion_worker`: `status`, `message`, `cancel` |
 
 The assignment must carry the context the worker needs; a role name alone is not a handoff. Copilot cannot resume terminal workers, so a new task needs an explicit context/evidence handoff. Worker IDs and ownership are runtime-checked; choosing useful context and coordinating conflicting edits are prompt responsibilities.
