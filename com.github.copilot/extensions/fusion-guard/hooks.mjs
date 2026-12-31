@@ -7,6 +7,7 @@ import { createCommands } from './commands.mjs';
 import { roleAvailability } from './availability.mjs';
 import { createCancelTool } from './cancel.mjs';
 import { createWorkerSupervision } from './supervision.mjs';
+import { createUsageLog } from './report.mjs';
 
 const COMMAND_TOOLS = new Set(['bash', 'powershell', 'local_shell', 'write_bash', 'write_powershell']);
 const gitFromInput = (input) => COMMAND_TOOLS.has(input.toolName)
@@ -88,6 +89,7 @@ export function createHooks(getSession, inspect = inspectTextTarget, roles = cre
   const writes = new Map();
   let subscriptions = [];
   let supervision;
+  const usageLog = createUsageLog();
 
   const sameTask = (a, b) => a?.id === b?.id && a?.toolCallId === b?.toolCallId && a?.startedAt === b?.startedAt;
   const cancellationFor = task => {
@@ -118,7 +120,10 @@ export function createHooks(getSession, inspect = inspectTextTarget, roles = cre
         const record = writes.get(event.data?.toolCallId);
         writes.delete(event.data?.toolCallId);
         if (event.data?.success && record && cancellations.get(record.task.id) === record) cancellations.delete(record.task.id);
+      }), session.on('assistant.usage', event => {
+        if (getSession() === session) usageLog.record(event);
       })] : [];
+      usageLog.clear();
       supervision = createWorkerSupervision(getSession, roles, task => Boolean(cancellationFor(task)));
       supervision.start();
     }
@@ -195,6 +200,7 @@ export function createHooks(getSession, inspect = inspectTextTarget, roles = cre
     }
   };
   return {
+    report: () => usageLog.format(roles, rootSessionId),
     dispose: () => {
       supervision?.stop();
       subscriptions.forEach(off => off());
@@ -401,7 +407,11 @@ export async function registerExtension(joinSession, inspect = inspectTextTarget
   let session;
   const roles = createRoleResolver(() => session);
   const hooks = createHooks(() => session, inspect, roles);
-  session = await joinSession({ hooks, commands: createCommands(() => session),
+  const report = { name: 'fusion-report', description: 'Show usage observed in this Copilot session by Fusion role (no model call)', handler: async (context) => {
+    if (!session || context?.sessionId !== session.sessionId) throw new Error('Fusion report: this command belongs to another session.');
+    await session.log(hooks.report());
+  } };
+  session = await joinSession({ hooks, commands: [...createCommands(() => session), report],
     tools: [createCancelTool(() => session, roles, hooks)] });
   hooks.onSessionStart();
   roles.subscribe(session);

@@ -108,9 +108,12 @@ export function createWorkerSupervision(getSession, roles, isCancelling, timerOp
     return live(token) && result?.sent === true;
   }
 
-  async function notify(owner, text) {
+  // Every message starts an owner turn, so only alerts are sent. An alert while
+  // an earlier notice is still unconsumed joins it rather than queueing another.
+  async function notify(owner, text, alert) {
     const token = generation;
-    if (!live(token) || pending.has(owner)) return;
+    if (!alert || !live(token)) return false;
+    if (pending.has(owner)) return true;
     const admission = { admitted: false, consumed: new Set() };
     pending.set(owner, admission);
     let sent = false;
@@ -118,28 +121,28 @@ export function createWorkerSupervision(getSession, roles, isCancelling, timerOp
       const owned = await registry(token);
       const previous = sampled.get(owner);
       if (!live(token) || !previous?.length || !previous.every(record => owned.some(fresh =>
-        sameTask(record.task, fresh.task) && record.owner === fresh.owner))) return;
+        sameTask(record.task, fresh.task) && record.owner === fresh.owner))) return false;
       if (owner === root) {
-        if (!await current(token) || !live(token)) return;
+        if (!await current(token) || !live(token)) return false;
         admission.messageId = await session.send({ prompt: text, mode: 'enqueue' });
         sent = live(token);
       } else {
         const configuration = roles.configurationForOrigin(owner);
-        if (!['fusion-advisor', 'fusion-reviewer'].includes(configuration?.role)) return;
+        if (!['fusion-advisor', 'fusion-reviewer'].includes(configuration?.role)) return false;
         const matches = owned.filter(({ task, owner: parent }) => parent === root && task.toolCallId === configuration.callId
           && canonicalFusionRole(task.agentType) === configuration.role);
-        if (matches.length !== 1) return;
+        if (matches.length !== 1) return false;
         const { task } = matches[0];
-        if (!['running', 'idle'].includes(task.status) || isCancelling(task) || !live(token)) return;
+        if (!['running', 'idle'].includes(task.status) || isCancelling(task) || !live(token)) return false;
         if (task.executionMode !== 'background') {
           if (task.executionMode === 'sync' && !limitationLogged && typeof session.log === 'function') {
             limitationLogged = true;
             await session.log('Fusion supervision: native messages cannot reach a foreground (sync) advisor/reviewer owner.');
           }
-          return;
+          return false;
         }
         if (!await current(token) || !live(token) || isCancelling(task)
-          || roles.configurationForOrigin(owner)?.callId !== task.toolCallId) return;
+          || roles.configurationForOrigin(owner)?.callId !== task.toolCallId) return false;
         const result = await session.rpc.tasks.sendMessage({ id: task.id, message: text });
         sent = live(token) && result?.sent === true;
       }
@@ -147,6 +150,7 @@ export function createWorkerSupervision(getSession, roles, isCancelling, timerOp
         admission.admitted = true;
         if (owner === root && admission.consumed.has(admission.messageId)) pending.delete(owner);
       }
+      return sent;
     } finally {
       if (!sent && pending.get(owner) === admission) pending.delete(owner);
     }

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { collectUsage } from './usage.ts';
 import { createFusion } from './index.ts';
@@ -95,4 +96,104 @@ test('/usage works without Fusion setup and displays a report without changing m
   assert.match(notices[0], /1,234/);
   assert.match(notices[0], /\$0\.1000/);
   assert.equal(JSON.stringify(entries), before);
+});
+
+const fusionSetup = { type: 'custom', customType: 'fusion.pi.setup', data: { lead: 'p/one', sidekick: 'p/one' } };
+const reportCommand = (dir: string) => {
+  const commands = new Map<string, any>();
+  createFusion({ registerCommand: (name: string, config: any) => commands.set(name, config.handler), registerTool() {}, on() {} } as any, undefined, dir);
+  return commands.get('fusion-report');
+};
+const reportContext = (entries: any[], notices: string[]) => ({ cwd: '/work', sessionManager: { getSessionId: () => 'root', getEntries: () => entries, getBranch: () => entries },
+  modelRegistry: { find: () => undefined }, ui: { notify: (text: string) => notices.push(text) } });
+// The command reads child histories from the root's private Fusion directory under the agent dir.
+const childDir = async (dir: string) => {
+  const path = join(dir, 'fusion', createHash('sha256').update('/work').digest('hex'), 'children', 'root');
+  await mkdir(path, { recursive: true });
+  return path;
+};
+const writeSession = async (dir: string, id: string, parentSession: string, entries: any[]) => writeFile(join(await childDir(dir), `${id}.jsonl`), [JSON.stringify({ type: 'session', id, cwd: '/work', parentSession }), ...entries.map(entry => JSON.stringify(entry))].join('\n') + '\n');
+
+test('/fusion-report separates lead and sidekick input on the same line when both use one model', async () => {
+  const dir = await mkdtemp('/tmp/opencode/fusion-report-roles-');
+  await writeSession(dir, 'child', 'root', [owner('root'), assistant('c', 'one', 2300)]);
+  const notices: string[] = [];
+  await reportCommand(dir)('', reportContext([fusionSetup, assistant('a', 'one', 1234)], notices));
+  assert.match(notices[0], /Lead[^\n]*1,234/i);
+  assert.match(notices[0], /Sidekick[^\n]*2,300/i);
+});
+
+test('/fusion-report counts nested valid child ownership once under the root setup', async () => {
+  const dir = await mkdtemp('/tmp/opencode/fusion-report-nested-');
+  await writeSession(dir, 'child', 'root', [owner('root'), assistant('c', 'one', 2300)]);
+  await writeSession(dir, 'evidence', 'child', [owner('child'), assistant('d', 'one', 400)]);
+  const notices: string[] = [];
+  await reportCommand(dir)('', reportContext([fusionSetup, assistant('a', 'one', 1234)], notices));
+  assert.match(notices[0], /3,934/);
+});
+
+test('/fusion-report before Fusion setup shows root usage without lead or sidekick rows', async () => {
+  const dir = await mkdtemp('/tmp/opencode/fusion-report-nonfusion-');
+  const notices: string[] = [];
+  await reportCommand(dir)('', reportContext([assistant('a', 'one', 1234)], notices));
+  assert.match(notices[0], /1,234/);
+  assert.doesNotMatch(notices[0], /Lead|Sidekick/i);
+});
+
+test('/fusion-report repeated runs leave history and session files unchanged', async () => {
+  const dir = await mkdtemp('/tmp/opencode/fusion-report-repeat-');
+  await writeSession(dir, 'child', 'root', [owner('root'), assistant('c', 'one', 2300)]);
+  const file = join(await childDir(dir), 'child.jsonl');
+  const before = await readFile(file, 'utf8');
+  const entries = [fusionSetup, assistant('a', 'one', 1234)];
+  const history = JSON.stringify(entries);
+  const notices: string[] = [];
+  const report = reportCommand(dir);
+  await report('', reportContext(entries, notices));
+  await report('', reportContext(entries, notices));
+  assert.match(notices[1], /Lead[^\n]*1,234/i);
+  assert.equal(JSON.stringify(entries), history);
+  assert.equal(await readFile(file, 'utf8'), before);
+});
+
+test('/fusion-report omits raw prompt text, assistant content, and session paths', async () => {
+  const dir = await mkdtemp('/tmp/opencode/fusion-report-privacy-');
+  await writeSession(dir, 'child', 'root', [owner('root'), assistant('c', 'one', 2300)]);
+  const prompt = { type: 'message', id: 'p', message: { role: 'user', content: 'SECRET PROMPT TEXT' } };
+  const output = { type: 'message', id: 'r', message: { role: 'assistant', provider: 'p', model: 'one', content: [{ type: 'text', text: 'SECRET OUTPUT TEXT' }], usage: usage(1234) } };
+  const notices: string[] = [];
+  await reportCommand(dir)('', reportContext([fusionSetup, prompt, output], notices));
+  assert.equal(notices[0].includes('SECRET PROMPT TEXT'), false);
+  assert.equal(notices[0].includes('SECRET OUTPUT TEXT'), false);
+  assert.equal(notices[0].includes(dir), false);
+  assert.equal(notices[0].includes('/work'), false);
+});
+
+test('/fusion-report ignores mirrored tool results and background result usage', async () => {
+  const dir = await mkdtemp('/tmp/opencode/fusion-report-mirror-');
+  const mirrors = [
+    { type: 'message', id: 'mirror', message: { role: 'toolResult', toolName: 'fusion_delegate', usage: usage(9999) } },
+    { type: 'custom_message', customType: 'fusion.pi.background-result', details: { usage: usage(9999) } },
+  ];
+  const notices: string[] = [];
+  await reportCommand(dir)('', reportContext([fusionSetup, assistant('a', 'one', 1234), ...mirrors], notices));
+  assert.match(notices[0], /Lead[^\n]*1,234/i);
+  assert.doesNotMatch(notices[0], /11,233/);
+});
+
+test('/fusion-report with incomplete writes and unpriced usage shows no percentage or inferred cost', async () => {
+  const dir = await mkdtemp('/tmp/opencode/fusion-report-partial-');
+  const file = join(await childDir(dir), 'child.jsonl');
+  const data = [{ type: 'session', id: 'child', cwd: '/work', parentSession: 'root' }, owner('root'), assistant('c', 'one', 2300)]
+    .map(entry => JSON.stringify(entry)).join('\n') + '\n{"type":';
+  await writeFile(file, data);
+  const unpriced = { ...usage(1234), cost: { total: 0 } };
+  const entries = [fusionSetup, { type: 'message', id: 'a', message: { role: 'assistant', provider: 'p', model: 'one', usage: unpriced } },
+    { type: 'custom', customType: 'fusion.pi.child', data: { id: 'missing' } }];
+  const notices: string[] = [];
+  await reportCommand(dir)('', reportContext(entries, notices));
+  assert.match(notices[0], /Lead[^\n]*1,234/i);
+  assert.doesNotMatch(notices[0], /%/);
+  assert.doesNotMatch(notices[0], /\$\d/);
+  assert.equal(await readFile(file, 'utf8'), data);
 });

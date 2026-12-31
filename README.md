@@ -80,8 +80,8 @@ For example, when you ask the lead to fix a bug:
 
 1. **Locate:** if the file location is unknown, the lead gives a sidekick specific search roots and symbols/patterns. The sidekick returns paths and line ranges.
 2. **Understand:** the lead reads those ranges itself, diagnoses the problem and decides what should change.
-3. **Implement:** the lead edits directly or sends a precise coding assignment: working directory, target files/symbols, desired behavior, constraints, approvals, checks and stop conditions. File count alone does not require delegation.
-4. **Verify:** the sidekick runs specified tests/build/Git commands and reports results. Ambiguity or failures return to the lead for diagnosis rather than triggering an independent repair loop.
+3. **Implement:** delegate well-defined execution. A sole writer can finish the edit and run the specified checks in one assignment. For substantial independent work, agree on interfaces and give each worker a disjoint scope. Serialize Git mutations and wait for all writers before integrated checks.
+4. **Verify:** the worker returns changed ranges, all check outcomes, blockers and one useful error per failure. Collect only explicitly authorized diagnostic evidence. The lead inspects the changes, requests any missing evidence and decides how to handle failures. For an uncertain decision, the advisor can challenge the leading explanation and suggest a check.
 5. **Finish:** the lead reviews the changes and evidence, integrates the result and answers you.
 
 This workflow is **prompt-guided**, through the [shared briefing](skills/fusion-delegation/SKILL.md) and role instructions. Runtime guards enforce tool access, worker ownership and model configuration—not the quality or completeness of the assignment.
@@ -106,7 +106,13 @@ The assignment must carry the context the worker needs; a role name alone is not
 
 While work runs, callers can **inspect progress, send messages and request cancellation**. “Wrap up with findings and unfinished checks” is an ordinary message. Cancellation preserves history and edits; it is cooperative, not rollback.
 
-**Automatic supervision:** every minute, Fusion checks active workers and sends each owner a grouped update. Prompts ask workers to be concise while preserving useful detail; status messages are not truncated. Quiet workers receive one progress request until activity changes; the owner decides whether to intervene. Status checks use no model calls; processing updates can use tokens.
+**Automatic supervision:** Fusion samples active workers every minute. Healthy progress does not wake an idle owner. Two unchanged observations of a running worker trigger a quiet alert and one eligible progress request until activity changes. Persistent alerts use gaps of 2, 4, 8, then 15 minutes. Quiet work is never automatically cancelled. Results and failures still use native delivery; no worker waits for a sibling to finish before reporting.
+
+### Operational report
+
+Run **`/fusion-report`** to inspect the current session without prompting a model. Check role usage, worker activity and supervision alongside the reported coverage. Opening a report never replays a task or writes a telemetry file. Model choice stays with you.
+
+OpenCode and Pi use the same recorded usage as `/usage`. Cost shares require complete comparable pricing. Missing prices are unknown; reported costs are estimates. Worker activity counts elapsed time with at least one worker running, and parallel time counts intervals with at least two distinct workers. Overlap alone cannot establish time saved or solution quality.
 
 ### Host differences
 

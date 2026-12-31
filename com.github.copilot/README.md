@@ -35,6 +35,7 @@ Start a new Copilot session.
 | Command | Purpose |
 | :--- | :--- |
 | `/fusion` | Configure models and context tiers |
+| `/fusion-report` | Show live usage observed since extension attachment and available worker activity |
 | `/fusion status` | Show the current setup |
 | `/fusion off` | Turn Fusion off |
 | `/fusion apply` | Re-enable the saved setup |

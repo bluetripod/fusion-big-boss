@@ -45,7 +45,7 @@ function ui(answers: Array<string | undefined>, initial: { current?: any; last?:
     },
   } as any)
   render()
-  return { run: () => layer().commands[0].run(), usage: () => layer().commands.find((command: any) => command.slash?.name === "usage").run(), calls, configured, validated, disabled, created, navigated, alerts, toasts, modelSync, get state() { return state } }
+  return { run: () => layer().commands[0].run(), usage: () => layer().commands.find((command: any) => command.slash?.name === "usage").run(), report: () => layer().commands.find((command: any) => command.slash?.name === "fusion-report").run(), calls, configured, validated, disabled, created, navigated, alerts, toasts, modelSync, get state() { return state } }
 }
 
 test("/usage displays recorded model totals without configuring a session or prompting a model", async () => {
@@ -62,6 +62,65 @@ test("/usage displays recorded model totals without configuring a session or pro
   expect(h.configured).toEqual([])
   const home = ui([])
   await home.usage()
+  expect(home.alerts.length).toBe(1)
+  expect(home.created).toEqual([])
+})
+
+test("/fusion-report splits usage by Lead and Sidekick for the selected session tree without prompting or configuring", async () => {
+  const sol = { providerID: "openai", id: "sol" }
+  const usage = (input: number) => ({ input, output: 40, cache: { read: 0, write: 0 } })
+  const sessions: Record<string, any> = {
+    root: { id: "root", agent: "fusion" },
+    child: { id: "child", agent: "fusion-sidekick", parentID: "root", outcome: "idle", title: "Run focused checks" },
+    other: { id: "other", agent: "fusion" },
+  }
+  const messages: Record<string, any[]> = {
+    root: [
+      { id: "u1", type: "user", time: { created: 1767000000000 }, content: [{ type: "text", text: "deploy with sk-live-SECRET-TOKEN" }] },
+      { id: "a1", type: "assistant", agent: "fusion", model: sol, tokens: usage(1234), cost: 0.1, time: { created: 1767000001000 } },
+      { id: "s1", type: "synthetic", description: "Run focused checks", text: "worker output", time: { created: 1767000004000 } },
+      { id: "a4", type: "assistant", agent: "fusion", model: sol, tokens: usage(0), cost: 0, time: { created: 1767000005000 } },
+      { id: "s2", type: "synthetic", description: "Something else", text: "other", time: { created: 1767000006000 } },
+      { id: "a5", type: "assistant", agent: "fusion", model: sol, tokens: usage(0), cost: 0, time: { created: 1767000007000 } },
+    ],
+    child: [
+      { id: "a2", type: "assistant", agent: "fusion-sidekick", model: sol, tokens: usage(2300), cost: 0.2, time: { created: 1767000002000 } },
+    ],
+    other: [
+      { id: "a3", type: "assistant", agent: "fusion", model: sol, tokens: usage(9999), cost: 1, time: { created: 1767000003000 } },
+    ],
+  }
+  const mutations: any[] = []
+  const h = ui([], {}, "root", undefined, models, undefined, {
+    model: { list: async () => ({ data: [] }) },
+    session: {
+      get: async ({ sessionID }: any) => sessions[sessionID],
+      list: async ({ parentID }: any) => ({ data: Object.values(sessions).filter(session => session.parentID === parentID), cursor: {} }),
+      create: async (input: any) => { mutations.push({ create: input }) },
+      prompt: async (input: any) => { mutations.push({ prompt: input }) },
+    },
+    message: { list: async ({ sessionID }: any) => ({ data: messages[sessionID], cursor: {} }) },
+  })
+  await h.report()
+  const report = h.alerts[0].message
+  expect(report).toMatch(/Lead[^\n]*1,234/i)
+  expect(report).toMatch(/Sidekick[^\n]*2,300/i)
+  expect(report).toMatch(/Lead turns\s+3 · you 1 · worker results 1 · other 1 · supervision 0/)
+  expect(report).not.toContain("9,999")
+  expect(report).not.toContain("sk-live-SECRET-TOKEN")
+  expect(mutations).toEqual([])
+  expect(h.configured).toEqual([])
+  expect(h.disabled).toEqual([])
+  expect(h.toasts).toEqual([])
+  await h.usage()
+  expect(h.alerts[1].message).toContain("openai/sol")
+  expect(h.alerts[1].message).toContain("3,534")
+  expect(mutations).toEqual([])
+})
+
+test("/fusion-report on home explains that a session is needed and creates nothing", async () => {
+  const home = ui([])
+  await home.report()
   expect(home.alerts.length).toBe(1)
   expect(home.created).toEqual([])
 })

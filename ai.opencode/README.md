@@ -35,6 +35,7 @@ Restart OpenCode. If the background service still uses the old version, run `ope
 | :--- | :--- |
 | `/fusion` | Configure models or turn Fusion on/off |
 | `/usage` | Show token usage and estimated cost |
+| `/fusion-report` | Inspect role usage, observed worker runs and supervision in the selected session and descendants |
 | `/fusion-models` | Configure models in Mini or headless clients |
 
 ```text
