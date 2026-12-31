@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { initTheme, Theme, type AgentSession, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { createFusion } from './index.ts';
-import { detailLines, orderRuns, outcome, plain, RunRegistry, splitRuns, tui, widgetLines, type Run } from './viewer.ts';
+import { detailLines, orderRuns, outcome, plain, runStatus, RunRegistry, splitRuns, tui, widgetLines, type Run } from './viewer.ts';
 import { createViewer, persistedRuns } from './viewer-ui.ts';
 import { emptyUsage, type Launch } from './worker.ts';
 
@@ -291,6 +291,21 @@ test('finishing and clearing detach SDK observers so late events cannot change r
   emit('late event after switch');
   assert.equal(registry.runs.length, 0);
   assert.equal(cleared.messages.length, 0);
+});
+
+test('worker status shows bounded tool targets without exposing edit content', () => {
+  const active = run();
+  active.messages = [{ ...assistant('', 2000), content: [{
+    type: 'toolCall', id: 'edit', name: 'edit', arguments: {
+      path: `src/auth.py\n${'x'.repeat(200)}`, oldText: 'secret old text', newText: 'secret new text',
+    },
+  }] } as Message];
+  const status = runStatus(active);
+  const call = status.split('\n').find(line => line.startsWith('edit '))!;
+  assert.ok(call.includes('edit src/auth.py'));
+  assert.ok(call.length <= 120);
+  assert.ok(!call.includes('\n'));
+  assert.ok(!status.includes('secret old text') && !status.includes('secret new text'));
 });
 
 test('tool steps show readable commands, paths and ranges instead of JSON argument objects', () => {

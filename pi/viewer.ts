@@ -49,7 +49,13 @@ export function splitRuns(messages: readonly Message[], metadata: Pick<Run, 'rol
 }
 export function runStatus(run: Run): string {
   const recent = [...run.messages].reverse().filter(message => message.role === 'assistant' || message.role === 'toolResult')
-    .slice(0, 6).reverse().map(message => text(message.content)).join('\n');
+    .slice(0, 6).reverse().flatMap(message => {
+      const output = text(message.content);
+      if (message.role !== 'assistant') return [output];
+      const calls = message.content.filter(part => part.type === 'toolCall')
+        .map(part => toolSummary(part.name, part.arguments).replace(/\s+/g, ' ').trim().slice(0, 120));
+      return [output, ...calls];
+    }).join('\n');
   const output = [recent, run.toolProgress].filter(Boolean).join('\n');
   return `sessionID: ${run.sessionID}\nState: ${run.status}; elapsed: ${Math.max(0, (run.endedAt ?? Date.now()) - run.startedAt)}ms\nActivity: ${(run.activity ?? 'unavailable').slice(0, 300)}\n${run.error?.slice(0, 500) ?? ''}\nRecent output (at most 6 messages, last 4000 characters; earlier output may be omitted):\n${output.slice(-4000) || run.result?.slice(-4000) || 'No output observed.'}`;
 }

@@ -13,6 +13,32 @@ type Choices = Pick<Pair, "lead" | "sidekick" | "advisor" | "reviewer">
 type Role = keyof Choices
 type Recents = Record<Role, string[]>
 const roles: Role[] = ["lead", "sidekick", "advisor", "reviewer"]
+const toolTargetKeys = ["path", "filePath", "file_path", "command", "pattern", "url", "query"] as const
+
+function toolTarget(name: string, input: unknown): string | undefined {
+  let value = input
+  if (typeof value === "string") {
+    try { value = JSON.parse(value) } catch {
+      if (name !== "patch" && name !== "apply_patch") return undefined
+    }
+  }
+  if (name === "patch" || name === "apply_patch") {
+    const patchText = typeof value === "string" ? value : value && typeof value === "object"
+      ? Object.values(value).filter((item): item is string => typeof item === "string").join("\n")
+      : ""
+    const files = [...patchText.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(match => match[1].trim())
+    if (files.length) return [...new Set(files)].join(", ")
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  for (const key of toolTargetKeys) if (typeof record[key] === "string") return record[key]
+  return undefined
+}
+
+function toolStatusLine(name: string, input: unknown, status: string): string {
+  const target = toolTarget(name, input)?.replace(/\s+/g, " ").trim().slice(0, 120)
+  return `${name}${target ? ` ${target}` : ""}: ${status}`
+}
 
 const key = (sessionID: string) => `pair/${sessionID}`
 const lastKey = "last-setup"
@@ -36,14 +62,10 @@ const leadInstructions = [
   "If required Fusion lead/coding models are missing or unavailable, stop and ask the user to choose with /fusion. The optional advisor is never required for normal work: if unconfigured, disabled, or its selected model unavailable, skip or decline that consultation, do not substitute a model, and continue ordinary work.",
   "## Delegation and review",
   "Own the plan, ambiguous requirements, architectural and security decisions, final review, and the user-facing answer.",
-  "Assess source-reading needs before choosing an implementation approach, following Evidence before implementation in the briefing. Read and interpret source yourself. Use fusion-sidekick only for a precise file-location lookup with known search roots and filenames/symbols/patterns; it returns paths and line ranges, not source analysis or excerpts.",
-  "Use multiple persistent sidekick sessions in parallel for independent, fully specified tasks. Native subagent calls always run in the background; omit sessionID to create a worker and retain its confirmed ID for related follow-ups. Allow only one active task per session. Delegate only fully specified coding changes, file-location lookups, exact Git/check commands, or precise websearch/webfetch retrieval jobs within supplied scope and approvals. Supply inputs, exact actions, acceptance criteria and stop conditions; keep ambiguous exploration and diagnosis here. Give workers non-conflicting scope and coordinate conflicting writes and stable-tree checks.",
-  "Invoke the optional fusion-reviewer ONLY WHEN THE USER ASKS for Fusion reviewer code review, never automatically after coding or fixing. Follow User-requested code review to prepare a neutral frozen source-backed packet, then use native subagent, omitting model. Choose a retained same-change review conversation yourself with its confirmed direct-child sessionID; unrelated changes start fresh. Wait for the prior turn before continuing. Missing-evidence follow-ups may complete the requested review; a separate review or re-review requires another user request. The reviewer is read-only with skill access, not a planner or fixer. Suggest a different model family from the lead/author, without selecting or enforcing one.",
-  "Optionally consult fusion-advisor sparingly for material uncertainty, difficult tradeoffs, or consequential design decisions; absence/disablement is not a blocker. Start it with subagent(agent: fusion-advisor); it runs in the background, so you can inspect progress, message or cancel it with fusion_worker. Omit sessionID and model for a new consultation. Supply the precise question, exact evidence, constraints, attempted approaches/results, options, and desired decision. The advisor can read focused source and use its own evidence-only sidekicks in parallel for independent precise locations or specified Git/test checks, but cannot code. Continue the SAME consultation with its confirmed direct-child sessionID after its prior turn finishes. New unrelated decisions start fresh. The advisor can disagree, but you own the decision and final answer.",
+  "Follow the delegation briefing below. Native subagent calls always run in the background: omit sessionID to start; reuse its confirmed ID for related work after completion. Delegate precise execution to fusion-sidekick, including an agreed edit, its safe focused checks and explicitly authorized failure evidence together. Diagnose failures yourself.",
+  "Invoke fusion-reviewer only for explicitly requested Fusion reviewer code review, following the frozen packet and continuation rules below.",
+  "For consequential uncertainty, ask fusion-advisor a focused question with source evidence, options, constraints and prior results. Request the strongest counterexample and a check that distinguishes the alternatives. This read-only advisor can use its own evidence workers. Resume only the same consultation; you decide.",
   "Use fusion_worker with an owned sessionID to inspect status/recent output, send a message while work runs, or cancel. To ask for progress or a quick wrap-up/summary, send an ordinary message; inspect available output and cancel separately when appropriate. Messages are queued steering, not proof the worker has read or obeyed them. Cancellation preserves output/history and existing file changes; it is not rollback. Do not poll routinely; inspect when there is a concrete need, such as a slow task or changed instructions.",
-  "You may implement directly, but delegate any task you can scope precisely (target files/symbols, desired change, constraints, checks) that does not need lead-level judgment: the sidekick is cheaper and follows clear instructions well. Keep ambiguity, design, diagnosis, security calls, integration and final review here, and do trivial edits yourself when the brief would cost as much as the change. Interpret failures and specify the next action yourself rather than delegating debugging or repair loops.",
-  "Keep delicate judgment in the lead session.",
-  "Stay on the lead model in this session; keep consequential decisions and final review here.",
   "## Tool boundaries",
   "Shell and grep are denied for the lead; glob lists file names, and MCP and other third-party tools belong to the sidekick. Use bounded read for decision-relevant understanding, with explicit offset and limit of at most 350 lines per call. Delegate exact shell/Git/check commands and content searches, not broad discovery or file analysis. Read located source yourself and request further precise locations only when needed.",
   minimalSolutions,
@@ -52,13 +74,13 @@ const leadInstructions = [
 const sidekickInstructions = [
   "## Fusion coding sidekick",
   "Execute only a fully specified coding change, file-location lookup, or exact command/retrieval job. For coding, use the lead's target files/symbols, exact desired change, constraints, acceptance criteria and specified checks. Read project instructions; report changed paths, factual outcomes and blockers.",
-  "Return ambiguity, consequential choices, unexpected source/Git state, or command/check failures to the caller and stop affected work. Keep analysis, diagnosis and approach selection with the caller; no autonomous debugging, repair loops or scope expansion. Do not commit without explicit user approval through the lead. Do not delegate to agents.",
+  "Stop affected work on ambiguity, unexpected source/Git state or failure. Include only explicitly listed failure evidence with the original check outcome; the lead diagnoses. No autonomous retries, repairs, scope expansion or delegation. Do not commit without explicit user approval through the lead.",
   "Run only specified Git/check commands, scoped lookups, or lead-supplied websearch queries/webfetch URLs within scope and approvals. Preserve complete factual outcomes and requested raw logs/diffs or source passages; cite exact URLs without independent interpretation. Independent tools/jobs may run concurrently where supported; coordinate conflicting writes and stable-tree checks.",
   "For file-location jobs, search and read only enough to match the supplied filenames/symbols/patterns. Return only paths, line numbers/ranges and matched symbols, or factual not-found/ambiguity status. Matching locations completes the task; do not analyze behavior, trace code flow, recommend changes or return source dumps. The caller reads and interprets the located files.",
   minimalSolutions,
 ].join("\n\n")
 
-const advisorInstructions = "Advise only the lead on its precise question and constraints. Read and interpret focused source yourself with explicit offset and limit of at most 350 lines. Use your own persistent fusion-sidekick sessions only for precise file-location lookups, read-only Git inspection and specified test/check commands; supply scope, exact actions and stop conditions. Independent, fully specified jobs may use separate sidekicks in parallel; allow one active task per session and coordinate checks that need a stable tree. Sidekick location jobs return paths/ranges/symbols only, which you read yourself. Keep diagnosis and judgment here; no ambiguous exploration or worker-led analysis. You and these evidence sidekicks cannot edit source, stage, commit, push or fix failures. No direct shell/web or other agents. Challenge assumptions, give a recommendation or provisional assessment, strongest risks and specific missing information. Distinguish supplied evidence from your sidekicks' checks. The lead owns consequential decisions and the final answer; no user-facing questions or unsolicited follow-ups."
+const advisorInstructions = "Advise only the lead on its precise question and constraints. Read and interpret focused source yourself with explicit offset and limit of at most 350 lines. Use your own persistent fusion-sidekick sessions only for precise file-location lookups, read-only Git inspection and specified test/check commands; supply scope, exact actions and stop conditions. Independent, fully specified jobs may use separate sidekicks in parallel; allow one active task per session and coordinate checks that need a stable tree. Sidekick location jobs return paths/ranges/symbols only, which you read yourself. Keep diagnosis and judgment here; no ambiguous exploration or worker-led analysis. You and these evidence sidekicks cannot edit source, stage, commit, push or fix failures. No direct shell/web or other agents. Challenge assumptions, give a recommendation or provisional assessment, strongest risks, the strongest counterexample, a check that distinguishes the alternatives and specific missing information. Distinguish supplied evidence from your sidekicks' checks. The lead owns consequential decisions and the final answer; no user-facing questions or unsolicited follow-ups."
 const evidenceTools = new Set(["read", "grep", "glob", "shell"])
 const leadTools = new Set(["read", "glob", "edit", "write", "patch", "todowrite", "question", "skill", "subagent", "fusion_worker"])
 const evidenceInstructions = "This sidekick belongs to a read-only advisor/reviewer, not the lead's coding worker. Execute only precisely specified file-location lookups, read-only Git inspection or test/check commands. Return locations or factual command output directly to the caller. Preserve source and any reviewed snapshot: no source edits, staging, commits, pushes, repairs or nested agents. Requested logs/test artifacts are allowed within the brief. Report failures or ambiguity and stop affected work."
@@ -339,7 +361,7 @@ export default Plugin.define({
         for (const part of message.content) {
           if (part.type === "text") output.push(part.text)
           if (part.type !== "tool") continue
-          output.push(`${part.name}: ${part.state.status}`)
+          output.push(toolStatusLine(part.name, "input" in part.state ? part.state.input : undefined, part.state.status))
           if (part.state.status === "running") output.push(JSON.stringify(part.state.metadata))
           if (part.state.status === "completed" || part.state.status === "error") {
             for (const content of part.state.content ?? []) if (content.type === "text") output.push(content.text)
@@ -413,13 +435,15 @@ export default Plugin.define({
         }
         return rows
       },
-      notify: async (owner: string, text: string) => {
+      notify: async (owner: string, text: string, alert: boolean) => {
         if (!await progressOwner(owner) || disposed) return false
         if (workerStatus.get(owner)?.status !== "idle") {
-          // Replace, rather than queue, summaries while the owner is busy.
+          // Replace, rather than queue, summaries while the owner is busy; an alert stays due until it is idle.
           pendingProgress.set(owner, text)
           return false
         }
+        // Healthy progress never resumes an idle owner.
+        if (!alert) return false
         pendingProgress.delete(owner)
         await ctx.session.synthetic({ sessionID: owner, text, description: "Fusion worker progress", delivery: "queue", resume: true })
         return true

@@ -3,7 +3,7 @@ import { FusionRPC } from "./rpc"
 import { splitContext, withContext, contextLabel, contextOptions } from "../shared/context.mjs"
 import { baseModel } from "./context"
 import { collectUsage } from "./usage"
-import { formatUsage } from "../shared/usage.mjs"
+import { formatReport, formatUsage, summarizeActivity } from "../shared/usage.mjs"
 
 type Role = "lead" | "sidekick" | "advisor" | "reviewer"
 type Selection = { lead?: string; sidekick?: string; advisor?: string; reviewer?: string }
@@ -240,6 +240,28 @@ export default Plugin.define({
                  await context.ui.dialog.alert({ title: "Session usage", message: formatUsage(result.report, result.sessions) })
                } catch (error) {
                  context.ui.toast.show({ title: "Usage unavailable", message: error instanceof Error ? error.message : String(error), variant: "error" })
+               }
+             },
+           }, {
+             id: "fusion.report",
+             title: "Fusion report: role usage, worker activity and supervision",
+             group: "Fusion",
+             palette: true,
+             slash: { name: "fusion-report" },
+             run: async () => {
+               const route = context.ui.router.current()
+               if (route.type !== "session") {
+                 await context.ui.dialog.alert({ title: "Fusion report", message: "Open a session to see its Fusion report." })
+                 return
+               }
+               try {
+                 const result = await collectUsage(context.client, route.sessionID, context.location ?? context.data.location.default())
+                 await context.ui.dialog.alert({ title: "Fusion report", message: formatReport({ records: result.records, sessions: result.sessions, host: "OpenCode",
+                   activity: summarizeActivity(result.spans, Date.now()), turns: result.turns,
+                   supervision: [`Supervision    ${result.requests.supervision} notice${result.requests.supervision === 1 ? '' : 's'} to the lead · ${result.requests.progress} progress request${result.requests.progress === 1 ? '' : 's'} to workers`],
+                   caveats: ["Minute status checks and summaries added while the lead was busy are not recorded."] }) })
+               } catch (error) {
+                 context.ui.toast.show({ title: "Fusion report unavailable", message: error instanceof Error ? error.message : String(error), variant: "error" })
                }
              },
            }],

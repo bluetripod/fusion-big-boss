@@ -1414,3 +1414,67 @@ test('lead may list file names with glob but cannot search contents or misuse vi
   denies(await guard.tool('root', 'grep', { pattern: 'needle' }), /search file contents.*glob/);
   denies(await guard.tool('root', 'view', { path: '/tmp/file.txt' }), /Example: view\(path=/);
 });
+
+const usageEvent = (id, agentId, inputTokens) => ({ type: 'assistant.usage', id, ...(agentId ? { agentId } : {}),
+  parentId: null, timestamp: '2026-01-01T00:00:00Z',
+  data: { model: 'user-choice', inputTokens, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 1.5 } });
+
+async function reportFixture() {
+  const f = fixture();
+  let hooks; let commands;
+  await registerExtension(async (options) => { hooks = options.hooks; commands = options.commands; return f.session; },
+    async () => ({ kind: 'text' }));
+  const report = commands.find(command => command.name === 'fusion-report');
+  assert.ok(report, 'fusion-report command is registered');
+  f.state.append([...spawn('sidekick', 'fusion-big-boss:fusion-sidekick'),
+    event('subagent.started', 'foreign-worker', { agentName: 'other:worker', agentType: 'other:worker',
+      toolCallId: 'call-foreign', executionMode: 'background', model: 'user-choice', description: 'private task text' })], true);
+  f.state.append([usageEvent('usage-root', undefined, 541), usageEvent('usage-root', undefined, 541),
+    usageEvent('usage-sidekick', 'sidekick', 822), usageEvent('usage-foreign', 'foreign-worker', 275)], true);
+  return { f, hooks, report, ctx: { sessionId: 'root', args: '' } };
+}
+
+test('fusion-report labels root and sidekick usage on separate lines without dollars or leaks', async () => {
+  const { f, report, ctx } = await reportFixture();
+  await report.handler(ctx);
+  const output = f.state.logs.join('\n');
+  const lines = output.split('\n');
+  const root = lines.find(line => line.includes('541'));
+  const sidekick = lines.find(line => line.includes('822'));
+  assert.ok(root, 'root usage line');
+  assert.ok(sidekick, 'sidekick usage line');
+  assert.notEqual(root, sidekick);
+  assert.match(root, /\b(Root|Lead)\b/);
+  assert.match(sidekick, /sidekick/i);
+  assert.match(root, /user-choice/);
+  assert.match(sidekick, /user-choice/);
+  assert.doesNotMatch(output, /1082/);
+  assert.doesNotMatch(output, /\$|USD|dollar/i);
+  for (const secret of ['private task text', 'private user question', 'foreign-worker']) {
+    assert.equal(output.includes(secret), false, secret);
+  }
+});
+
+test('repeated fusion-report leaves totals stable', async () => {
+  const { f, report, ctx } = await reportFixture();
+  const start = f.state.logs.length;
+  await report.handler(ctx);
+  const first = f.state.logs.slice(start);
+  assert.ok(first.length > 0);
+  await report.handler(ctx);
+  assert.deepEqual(f.state.logs.slice(start + first.length), first);
+});
+
+test('fusion-report stops counting usage after hooks are disposed', async () => {
+  const { f, hooks, report, ctx } = await reportFixture();
+  hooks.dispose();
+  f.state.append([usageEvent('usage-after-dispose', undefined, 999)], true);
+  const start = f.state.logs.length;
+  await report.handler(ctx).catch(() => undefined);
+  assert.equal(f.state.logs.slice(start).join('\n').includes('999'), false);
+});
+
+test('fusion-report rejects a stale command from another session', async () => {
+  const { report } = await reportFixture();
+  await assert.rejects(report.handler({ sessionId: 'other', args: '' }));
+});

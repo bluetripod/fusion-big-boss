@@ -186,8 +186,12 @@ describe("Fusion automatic supervision", () => {
       }
       await h.status("parent", "idle")
       await h.tick()
-      expect(h.deliveries).toHaveLength(1)
-      expect(h.deliveries[0]).toMatchObject({ sessionID: "parent", delivery: "queue", resume: true })
+      expect(h.deliveries).toHaveLength(0)
+      await h.tick()
+      const alerts = h.deliveries.filter(item => item.delivery === "queue")
+      expect(alerts).toHaveLength(1)
+      expect(alerts[0]).toMatchObject({ sessionID: "parent", resume: true })
+      expect(h.deliveries.filter(item => item.delivery === "steer").map(item => item.sessionID).sort()).toEqual(["child", "duplicate"])
       expect(h.inbox.get("parent")![0]).toContain("child")
       expect(h.inbox.get("parent")![0]).toContain("duplicate")
 
@@ -203,6 +207,27 @@ describe("Fusion automatic supervision", () => {
       expect(baseline[0].text).toContain("latest-command")
       expect(baseline[0].text).not.toContain("old-command")
     } finally { await h.cleanup() }
+  })
+
+  test("idle owner reminders stay silent on the first tick, then repeat after 2, 4, 8 and 15 minute gaps", async () => {
+    const h = await supervisionHarness()
+    let now = Date.now()
+    const clock = spyOn(Date, "now").mockImplementation(() => now)
+    try {
+      await h.configure("parent", "openai/gpt-6-sol#high", "openai/gpt-5.6-luna")
+      await h.hooks.get("prompt")({ sessionID: "child" })
+      await h.status("child", "busy")
+      await h.status("parent", "idle")
+      const reminderMinutes: number[] = []
+      for (let minute = 1; minute <= 61; minute++) {
+        const before = h.deliveries.filter(item => item.delivery === "queue").length
+        now += 60000
+        await h.tick()
+        if (h.deliveries.filter(item => item.delivery === "queue").length > before) reminderMinutes.push(minute)
+      }
+      expect(reminderMinutes).toEqual([2, 4, 8, 16, 31, 46, 61])
+      expect(h.deliveries.filter(item => item.delivery === "steer")).toHaveLength(1)
+    } finally { clock.mockRestore(); await h.cleanup() }
   })
 
   test("requests quiet busy workers once per activity interval, never retry or unknown workers", async () => {
@@ -238,6 +263,7 @@ describe("Fusion automatic supervision", () => {
     const h = await supervisionHarness()
     try {
       await h.configure("parent", "openai/gpt-6-sol#high", "openai/gpt-5.6-luna")
+      await h.status("parent", "busy")
       const baseline = await h.context()
       for (const ending of ["session.execution.succeeded", "session.status"]) {
         await h.hooks.get("prompt")({ sessionID: "child" })
@@ -257,14 +283,12 @@ describe("Fusion automatic supervision", () => {
       expect(h.deliveries).toHaveLength(0)
       await h.status("child", "busy")
       await h.tick(); await h.tick()
-      expect(h.deliveries[0]).toMatchObject({ sessionID: "child", resume: false })
+      expect(h.deliveries[0]).toMatchObject({ sessionID: "child", delivery: "steer", resume: false })
 
       h.deliveries.length = 0
       h.sessions.child.parentID = "unrelated"
       await h.status("parent", "idle")
-      await h.status("otherSidekick", "busy")
-      await h.status("foreignAdvisor", "busy")
-      await h.tick(); await h.tick()
+      for (let tick = 0; tick < 3; tick++) await h.tick()
       expect(h.deliveries).toHaveLength(0)
       expect(h.timers.size).toBe(0)
     } finally { await h.cleanup() }
@@ -284,19 +308,22 @@ describe("Fusion automatic supervision", () => {
       }
       await h.status("parent", "idle")
       await h.tick()
-      expect(h.deliveries).toHaveLength(1)
-      expect(h.deliveries[0]).toMatchObject({ sessionID: "parent", resume: true })
-      expect(h.deliveries[0].text).not.toContain("-evidence")
+      await h.tick()
+      const parentAlerts = h.deliveries.filter(item => item.sessionID === "parent" && item.delivery === "queue")
+      expect(parentAlerts).toHaveLength(1)
+      expect(parentAlerts[0]).toMatchObject({ resume: true })
+      expect(parentAlerts[0].text).not.toContain("-evidence")
       for (const sessionID of ["advisor", "reviewer"]) {
         const summary = (await h.context(sessionID))[0].text
         expect(summary).toContain(`${sessionID}-evidence`)
         expect(summary).not.toContain(`${sessionID === "advisor" ? "reviewer" : "advisor"}-evidence`)
-        expect(h.inbox.has(sessionID)).toBe(false)
+        expect(h.deliveries.some(item => item.sessionID === sessionID && item.delivery === "queue")).toBe(false)
       }
       for (const sessionID of ["advisor", "reviewer"]) await h.status(sessionID, "idle")
       await h.tick()
+      await h.tick()
       for (const sessionID of ["advisor", "reviewer"]) {
-        expect(h.deliveries.some(item => item.sessionID === sessionID && item.resume === true
+        expect(h.deliveries.some(item => item.sessionID === sessionID && item.delivery === "queue" && item.resume === true
           && item.text.includes(`${sessionID}-evidence`))).toBe(true)
       }
     } finally { await h.cleanup() }
@@ -311,6 +338,7 @@ describe("Fusion automatic supervision", () => {
       await h.hooks.get("prompt")({ sessionID: "child" })
       await h.status("child", "busy")
       await h.status("parent", "idle")
+      await h.tick()
       h.ctx.session.context = async () => { await barrier.hold(); return [] }
       sampling = h.tick()
       await barrier.waiting
@@ -358,6 +386,35 @@ describe("Fusion sessions", () => {
       await control("message", "Do not start a new task")
       expect(h.running.has("child")).toBe(false)
       expect(h.inbox.get("child")).toHaveLength(1)
+    } finally { await cleanup?.() }
+  })
+
+  test("worker status shows tool targets without exposing edit content", async () => {
+    const h = harness(); const cleanup = await fusion.setup(h.ctx as any)
+    try {
+      await h.configure("parent", "openai/gpt-6-sol#high", "openai/gpt-5.6-luna")
+      await h.hooks.get("prompt")({ sessionID: "child" })
+      h.transcripts.set("child", [{ type: "assistant", content: [
+        { type: "tool", name: "edit", state: { status: "completed", input: {
+          path: "src/auth.py", oldString: "secret old content", newString: "secret new content",
+        }, content: [{ type: "text", text: "Applied edit" }] } },
+        { type: "tool", name: "patch", state: { status: "streaming", input: JSON.stringify({
+          patchText: "*** Begin Patch\n*** Update File: src/auth.py\n*** Add File: src/session.py\n*** End Patch",
+        }) } },
+        { type: "tool", name: "shell", state: { status: "running", input: {
+          command: `uv run pytest\n${"x".repeat(200)}`,
+        }, metadata: {} } },
+      ] }])
+      const result = await h.tools.get("fusion_worker").execute(
+        { action: "status", sessionID: "child" }, { sessionID: "parent", agent: "fusion" })
+      const recentOutput = JSON.parse(result.content).recentOutput
+      expect(recentOutput).toContain("edit src/auth.py: completed")
+      expect(recentOutput).toContain("patch src/auth.py, src/session.py: streaming")
+      const commandLine = recentOutput.split("\n").find((line: string) => line.startsWith("shell "))
+      expect(commandLine).toEndWith(": running")
+      expect(commandLine?.length).toBeLessThanOrEqual("shell ".length + 120 + ": running".length)
+      expect(recentOutput).not.toContain("secret old content")
+      expect(recentOutput).not.toContain("secret new content")
     } finally { await cleanup?.() }
   })
 

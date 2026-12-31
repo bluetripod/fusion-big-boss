@@ -36,6 +36,7 @@ Restart Pi or run `/reload`.
 | `/fusion` | Configure models or turn Fusion on/off |
 | `/fusion-agents` or **Alt+A** | Inspect running and completed workers |
 | `/usage` | Show token usage and estimated cost |
+| `/fusion-report` | Inspect role usage, observed worker runs and supervision in this session and its Fusion descendants |
 
 In the worker viewer, use arrows and Enter to select, **o** for tool output, and Esc to return.
 

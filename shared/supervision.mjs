@@ -23,12 +23,28 @@ function render(records, time) {
   }).join('\n');
 }
 
-export function createSupervisor({ sample, notify, request, now = Date.now, schedule = setInterval, unschedule = clearInterval }) {
+// Healthy states never wake an owner by themselves; other states need attention.
+const steady = new Set(['running', 'idle', 'waiting for workers']);
+const reminderMinutes = [2, 4, 8, 15];
+// One second of slack keeps timer jitter from postponing a reminder by a whole sample.
+const reminderGap = step => reminderMinutes[Math.min(step, reminderMinutes.length - 1)] * 60000 - 1000;
+
+function attention(observation, quiet) {
+  if (observation.version === undefined) return 'unknown';
+  if (!steady.has(observation.status)) return `status:${observation.status}`;
+  return quiet && observation.status === 'running' ? 'quiet' : undefined;
+}
+
+// notify(owner, text, alert) runs on every sample so adapters can refresh state
+// for busy owners. Only alert === true may wake an owner. An alert result of
+// false (or a throw) means it was not admitted and stays due while current.
+export function createSupervisor({ sample, notify, request, now = () => Date.now(), schedule = setInterval, unschedule = clearInterval }) {
   let timer;
   let active = false;
   let generation = 0;
   let busy;
   let owners = new Map();
+  let outage = new Map();
 
   function stop() {
     active = false;
@@ -36,7 +52,12 @@ export function createSupervisor({ sample, notify, request, now = Date.now, sche
     if (timer !== undefined) unschedule(timer);
     timer = undefined;
     owners = new Map();
+    outage = new Map();
     busy = undefined;
+  }
+
+  async function deliver(owner, text, alert) {
+    try { return await notify(owner, text, alert) !== false; } catch { return false; }
   }
 
   async function tick() {
@@ -52,27 +73,40 @@ export function createSupervisor({ sample, notify, request, now = Date.now, sche
       } catch {
         for (const owner of owners.keys()) {
           if (!live()) return;
-          try { await notify(owner, 'worker status unavailable'); } catch { /* Other owners still receive updates. */ }
+          const time = now();
+          const state = outage.get(owner) ?? { step: 0, due: time };
+          outage.set(owner, state);
+          const alert = time >= state.due;
+          if (await deliver(owner, 'worker status unavailable', alert) && alert && live()) {
+            state.due = time + reminderGap(state.step++);
+          }
         }
         return;
       }
       if (!live()) return;
+      outage = new Map();
       if (!observations.length) {
         stop();
         return;
       }
 
+      const time = now();
       const next = new Map();
       for (const observation of observations) {
         const previous = owners.get(observation.owner)?.get(observation.id);
         const quiet = observation.version !== undefined && previous?.version !== undefined &&
           observation.version === previous.version;
+        const reason = attention(observation, quiet);
+        const continuing = reason !== undefined && previous?.reason === reason;
         const record = {
           observation,
           version: observation.version,
           quiet,
           outstanding: quiet && previous.outstanding,
           unavailable: quiet && previous.unavailable,
+          reason,
+          step: continuing ? previous.step : 0,
+          due: continuing ? previous.due : time,
         };
         if (!next.has(observation.owner)) next.set(observation.owner, new Map());
         next.get(observation.owner).set(observation.id, record);
@@ -94,8 +128,10 @@ export function createSupervisor({ sample, notify, request, now = Date.now, sche
           }
         }
         if (!live()) return;
-        try { await notify(owner, render([...records.values()], now())); } catch { /* Other owners still receive updates. */ }
+        const due = [...records.values()].filter(record => record.reason !== undefined && time >= record.due);
+        const admitted = await deliver(owner, render([...records.values()], now()), due.length > 0);
         if (!live()) return;
+        if (admitted) for (const record of due) record.due = time + reminderGap(record.step++);
       }
     } finally {
       if (busy === token) busy = undefined;

@@ -48,13 +48,15 @@ function setup(options = {}) {
   const supervisor = createSupervisor({
     ...scheduler,
     sample: async () => [worker()],
-    notify: async (owner, text) => { updates.push({ owner, text }); },
+    notify: async (owner, text, alert) => { updates.push({ owner, text, alert, at: scheduler.now() }); },
     request: async (observation, text) => { requests.push({ observation, text }); return true; },
     ...options,
   });
   supervisor.start();
   return { supervisor, scheduler, updates, requests };
 }
+
+const alerts = updates => updates.filter(update => update.alert === true);
 
 test('starts one unrefed 60-second timer without an immediate tick', async () => {
   const { supervisor, scheduler, updates } = setup();
@@ -289,4 +291,94 @@ test('stop during delivery prevents notifications to later owners', async () => 
   delivering.resolve();
   await pending;
   assert.deepEqual(delivered, ['first-owner']);
+});
+
+test('first healthy and version-changing samples stay silent', async () => {
+  let version = 1;
+  const { supervisor, updates, requests } = setup({ sample: async () => [worker('w', 'owner', { version })] });
+  await supervisor.tick();
+  version = 2;
+  await supervisor.tick();
+  assert.equal(updates.length, 2);
+  assert.deepEqual(alerts(updates), []);
+  assert.equal(requests.length, 0);
+});
+
+test('second unchanged running sample alerts once and requests progress once', async () => {
+  const { scheduler, updates, requests } = setup();
+  await scheduler.advance(60000);
+  assert.deepEqual(alerts(updates), []);
+  await scheduler.advance(60000);
+  assert.deepEqual(alerts(updates).map(update => update.at), [120000]);
+  assert.equal(requests.length, 1);
+});
+
+test('quiet worker repeats alerts on a 2, 4, 8, 15, 15 minute ladder without extra requests', async () => {
+  const { scheduler, updates, requests } = setup();
+  await scheduler.advance(2760000);
+  assert.deepEqual(alerts(updates).map(update => update.at), [120000, 240000, 480000, 960000, 1860000, 2760000]);
+  assert.equal(requests.length, 1);
+});
+
+test('first blocked, unknown-version, and cancelled samples send pending alerts', async () => {
+  const cases = [
+    ['blocked', { status: 'blocked' }],
+    ['unknown version', { version: undefined }],
+    ['cancelled', { status: 'cancelled' }],
+  ];
+  for (const [label, extra] of cases) {
+    const { supervisor, updates } = setup({ sample: async () => [worker('w', 'owner', extra)] });
+    await supervisor.tick();
+    assert.equal(alerts(updates).length, 1, label);
+  }
+});
+
+test('refused pending alert retries on the next sample while the worker stays blocked', async () => {
+  const attempts = [];
+  let admit = false;
+  const { supervisor } = setup({
+    sample: async () => [worker('w', 'owner', { status: 'blocked' })],
+    notify: async (owner, text, alert) => { attempts.push(alert); return admit; },
+  });
+  await supervisor.tick();
+  admit = true;
+  await supervisor.tick();
+  assert.deepEqual(attempts, [true, true]);
+});
+
+test('refused pending alert is not retried once the worker is no longer blocked', async () => {
+  const attempts = [];
+  let observation = worker('w', 'owner', { status: 'blocked' });
+  const { supervisor } = setup({
+    sample: async () => [observation],
+    notify: async (owner, text, alert) => { attempts.push(alert); return false; },
+  });
+  await supervisor.tick();
+  observation = worker('w', 'owner', { version: 2 });
+  await supervisor.tick();
+  assert.deepEqual(attempts, [true, false]);
+});
+
+test('sampling outage alerts on the first failure, then repeats on the reminder ladder', async () => {
+  let fail = false;
+  const { scheduler, updates } = setup({ sample: async () => {
+    if (fail) throw new Error('raw private logs');
+    return [worker()];
+  } });
+  await scheduler.advance(60000);
+  fail = true;
+  await scheduler.advance(900000);
+  assert.deepEqual(alerts(updates).map(update => update.at), [120000, 240000, 480000, 960000]);
+  assert.doesNotMatch(updates.at(-1).text, /raw private logs/);
+});
+
+test('progress resets the reminder ladder', async () => {
+  let version = 1;
+  const { scheduler, updates, requests } = setup({ sample: async () => [worker('w', 'owner', { version })] });
+  await scheduler.advance(180000);
+  version = 2;
+  await scheduler.advance(120000);
+  await scheduler.advance(120000);
+  assert.deepEqual(alerts(updates).map(update => update.at), [120000, 300000, 420000]);
+  assert.equal(requests.length, 2);
 });

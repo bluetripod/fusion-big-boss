@@ -116,11 +116,12 @@ for (const role of ['advisor', 'reviewer'] as const) test(`${role} controls bloc
 });
 
 for (const role of ['advisor', 'reviewer'] as const) test(`${role} wakes on automatic evidence supervision in its native owner conversation`, { timeout: 10000 }, async t => {
-  let ownerCalls = 0, evidenceID = '', owner!: AgentSession;
+  let ownerCalls = 0, evidenceCalls = 0, evidenceID = '', owner!: AgentSession;
   const env = await fixture((model, _index, context, _cwd, options) => {
     if (model.id === 'two') {
       evidenceID = options!.sessionId!;
-      return { ...reply(model, 'evidence still running'), stopReason: 'pending' };
+      // The quiet progress request is answered in a second evidence turn after release.
+      return ++evidenceCalls === 1 ? { ...reply(model, 'evidence still running'), stopReason: 'pending' } : reply(model, 'bounded evidence complete');
     }
     if (++ownerCalls === 1) return { ...reply(model, ''), stopReason: 'toolUse', content: [
       { type: 'toolCall', id: 'start-supervised-evidence', name: 'fusion_delegate', arguments: { role: 'sidekick', task: 'collect bounded evidence', background: true } },
@@ -138,7 +139,10 @@ for (const role of ['advisor', 'reviewer'] as const) test(`${role} wakes on auto
   await owner.waitForIdle();
   now += 60000; await workers.checkProgress();
   await owner.waitForIdle();
-  assert.equal(ownerCalls, 3, 'automatic evidence update wakes the idle owner before evidence completion');
+  assert.equal(ownerCalls, 2, 'first healthy evidence sample does not start a routine owner turn');
+  now += 60000; await workers.checkProgress();
+  await owner.waitForIdle();
+  assert.equal(ownerCalls, 3, 'unchanged evidence wakes the idle owner before evidence completion');
   const delivered = owner.messages.filter(message => message.role === 'custom' && message.customType === 'fusion.pi.steering');
   assert.equal(delivered.length, 1);
   assert.ok(JSON.stringify(delivered[0]).includes(evidenceID));
@@ -146,6 +150,7 @@ for (const role of ['advisor', 'reviewer'] as const) test(`${role} wakes on auto
   env.release.get(evidenceID)!('bounded evidence complete');
   const result = await operation;
   assert.ok(result.text.includes('bounded evidence complete'), 'owner still consumes final evidence after a supervision wake');
+  assert.equal(evidenceCalls, 2, 'the quiet evidence worker answers exactly one progress request');
   const calls = env.requests.length;
   now += 60000; await workers.checkProgress();
   assert.equal(env.requests.length, calls, 'released evidence cannot wake a terminal owner');

@@ -2,8 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- `/fusion-report` shows operational measurements for the current session
+  without a model call. Available measurements depend on the host.
+
 ### Changed
 
+- Delegation briefs now always state the goal, scope, stop conditions and return contract.
+- OpenCode and Pi worker status now includes concise tool targets; delegation
+  guidance cancels drifting workers before corrected reassignment.
+- Healthy minute checks no longer wake idle owners. Quiet workers receive one
+  progress request per unchanged interval, with increasingly spaced owner alerts.
+- Workers combine authorized edits and focused checks, report compact evidence,
+  and coordinate independent assignments. The lead owns diagnosis and review.
 - Copilot CLI: the Fusion lead profile now has a `tools:` allowlist (view, glob, edit,
   task and worker controls, skill, ask_user, todo), a "Tool contract" with exact call
   templates, and a much shorter prompt (the reviewer contract and duplicated worker

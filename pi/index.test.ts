@@ -587,7 +587,7 @@ test('automatic root supervision skips busy/model-drift ticks and navigation inv
   assert.equal(delivered[0].message.customType, 'fusion.pi.supervision');
   assert.ok(delivered[0].message.content.includes('supervised-child'));
   assert.deepEqual(delivered[0].options, { triggerTurn: true, deliverAs: 'followUp' });
-  effort = 'low'; now += 60000; await workers.checkProgress();
+  effort = 'low'; now += 120000; await workers.checkProgress();
   assert.equal(delivered.length, 1, 'supervision never repairs or bypasses lead model/effort drift');
   effort = 'high'; now += 60000;
   const pending = workers.checkProgress();
