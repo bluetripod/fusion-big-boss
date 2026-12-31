@@ -10,6 +10,8 @@ Requires **OpenCode ≥2.0.31**, **Git**, and configured model access.
 opencode plugin add github:bluetripod/fusion-big-boss
 ```
 
+To install a specific version, see [Install a specific version](../README.md#install-a-specific-version). Check the install with `opencode plugin list`; if it says `No plugins found` right after installing or restarting, wait a few seconds and run it again.
+
 ## Configure
 
 1. Run `opencode` in your project, then `/fusion`.

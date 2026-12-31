@@ -31,9 +31,15 @@ copilot plugin marketplace add bluetripod/fusion-big-boss#v0.3.0
 copilot plugin install fusion-big-boss@bluetripod-plugins
 ```
 
+For the latest version instead, follow the setup guide for your host (linked above).
+
+After installing, start a session in your project, run `/fusion` to choose your models and apply the setup. `/fusion-report` then shows how the session used them.
+
 ### Switching versions
 
 A pinned version stays installed until you choose another. For Pi, install the new tag. For OpenCode, first run `opencode plugin remove <exactly what you added before>` (for example, `github:bluetripod/fusion-big-boss` or `github:bluetripod/fusion-big-boss#v0.2.2`), then add the new version. For Copilot CLI, run `copilot plugin uninstall fusion-big-boss@bluetripod-plugins`, then `copilot plugin marketplace remove bluetripod-plugins`, and then add and install the new version. No `--force` is needed because the plugin is removed before the marketplace.
+
+OpenCode: `plugin remove` edits only one global settings file: `~/.config/opencode/opencode.json` if it exists, otherwise `opencode.jsonc`. OpenCode loads plugins from both. If `remove` says the plugin is not configured, look for the old entry in the other file and delete it there.
 
 ## Who does what?
 
