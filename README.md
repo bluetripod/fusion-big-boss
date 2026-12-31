@@ -8,6 +8,33 @@ Fusion coordinates a lead and specialist workers across **OpenCode, Copilot CLI 
 
 [Releases and change notes](https://github.com/bluetripod/fusion-big-boss/releases) · Each release tag identifies an exact source snapshot.
 
+## Install a specific version
+
+To install v0.3.0, run the commands for your host:
+
+**Pi**
+
+```sh
+pi install git:github.com/bluetripod/fusion-big-boss@v0.3.0
+```
+
+**OpenCode**
+
+```sh
+opencode plugin add github:bluetripod/fusion-big-boss#v0.3.0
+```
+
+**Copilot CLI**
+
+```sh
+copilot plugin marketplace add bluetripod/fusion-big-boss#v0.3.0
+copilot plugin install fusion-big-boss@bluetripod-plugins
+```
+
+### Switching versions
+
+A pinned version stays installed until you choose another. For Pi, install the new tag. For OpenCode, first run `opencode plugin remove <exactly what you added before>` (for example, `github:bluetripod/fusion-big-boss` or `github:bluetripod/fusion-big-boss#v0.2.2`), then add the new version. For Copilot CLI, run `copilot plugin uninstall fusion-big-boss@bluetripod-plugins`, then `copilot plugin marketplace remove bluetripod-plugins`, and then add and install the new version. No `--force` is needed because the plugin is removed before the marketplace.
+
 ## Who does what?
 
 | Role | Responsibility | Tool boundaries |

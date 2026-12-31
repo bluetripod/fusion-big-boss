@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-31
+
 ### Added
 
 - `/fusion-report` shows operational measurements for the current session
@@ -30,6 +32,10 @@
   and its tool list is now an allowlist, so MCP and other third-party tools are no longer
   offered to the lead (sidekicks keep them). Pi restores the previous tool set when
   Fusion is turned off.
+
+### Fixed
+
+- Copilot CLI: Fusion workers start with `timeout: 0` instead of `mode`.
 
 ## 0.2.2 — 2026-11-16
 
