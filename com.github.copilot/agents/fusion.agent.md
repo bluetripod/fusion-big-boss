@@ -59,6 +59,8 @@ The lead may implement directly, including multi-file changes, but delegation is
 
 Every brief, small or large, must state **Objective** (the goal and why), **Scope / constraints** (what may change and what must not be touched), **Done / stop** and **Return**. For substantial tasks, write a multiline brief with these headings and short bullets:
 
+The lead decides the content of these fields from the user's request and its own reading of the code. Do not leave the goal, limits or stop condition for the worker to infer or choose; if you cannot state them, resolve that before delegating.
+
 - **Objective:** the specified outcome or supplied-evidence advisor question.
 - **Context / inputs:** working directory, known entrypoints, relevant observations, and evidence paths. Separate facts from hypotheses.
 - **Scope / constraints:** permitted edits, read-only areas, scratch locations, task-specific approvals, and excluded work.
